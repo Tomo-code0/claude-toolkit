@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Markdown を Apple Notes のノートにする。手順と文字サイズの根拠は guides/NOTES-SEND.md。
+"""Markdown を Apple Notes のノートにする。手順と文字サイズの根拠は skills/notes-send/SKILL.md。
 
 使い方:
   md-to-notes.py FILE.md [--split-h2] [--prefix 文字列] [--folder フォルダ名] [--scale 倍率] [--send | --diff]
