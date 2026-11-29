@@ -18,6 +18,7 @@ PATTERNS = [
     (r"/(?:messages|drafts)/send\b", "Gmail の送信"),
     (r"\b(?:messages|drafts)\(\)\s*\.send\(", "Gmail の送信"),
     (r"chat\.postMessage", "Slack への投稿"),
+    (r"chat-send/send\.mjs\b[^\n]*--send\b", "Google Chat への投稿（chat-send）"),
 ]
 # MCP のツールのうち、呼んだ時点で相手に届くもの（ツール名の末尾 → 表示名）。MCP の
 # サーバー名は端末ごとに変わるので、末尾だけで照合する。
