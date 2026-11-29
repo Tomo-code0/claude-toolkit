@@ -22,6 +22,7 @@ CLAUDE.md と AGENTS.md が混ざると、Claude Code は既定で AGENTS.md を
   - 同じフォルダに AGENTS.md もある（中身を1本にまとめるのは人か Claude が行う）
   - CLAUDE.md に未コミットの変更がある、シンボリックリンクである
   - 他者のリポジトリの写し（reference・legacy・vendor の下）と隠しフォルダ（.claude/worktrees など）
+  - 上流へ push できないリポジトリ（git push --dry-run が通らない。読み取りだけの clone）
 """
 import argparse
 import os
@@ -126,10 +127,21 @@ def main():
                 if a.apply:
                     by_repo.pop(repo)
 
+    # 上流へ push できないリポジトリ（他者の持ち物の読み取りだけの clone）は移さない。
+    # 手元でだけコミットすると上流とずれ、以後の pull --ff-only が通らなくなる。持ち主が移したものを pull で受け取る
+    # 終了コード 1 は遅れていて ff にならない拒否（権限はある）、128 は権限が無い・つながらない
+    for repo in list(by_repo):
+        if git(repo, "rev-parse", "--abbrev-ref", "@{u}").returncode == 0 and git(repo, "push", "--dry-run", "-q").returncode not in (0, 1):
+            print(f"飛ばす（上流へ push できない。持ち主が移すのを待ち、pull で受け取る）：{repo}")
+            by_repo.pop(repo)
+
     moves, skips = {}, []
     for repo, fs in by_repo.items():
         for rel in fs:
             full = os.path.join(repo, rel)
+            if not os.path.lexists(full):
+                print(f"上流で移し済み（pull で届いた）：{full}")
+                continue
             if os.path.exists(os.path.join(os.path.dirname(full), "AGENTS.md")):
                 skips.append((full, "同じフォルダに AGENTS.md もある。中身を1本にまとめてから CLAUDE.md を消す"))
             elif os.path.islink(full):
