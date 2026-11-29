@@ -2,7 +2,7 @@
 
 - markdown → docx／PDF は **`markdown-export` スキル経由**。pandoc を直接呼ばない
 - md の印刷は PDF 化してから渡す（生 md を渡さない）
-- 「HTMLにまとめて」と言われた資料は Artifact にせず、doctype から書いた単体の HTML を案件フォルダ（論文なら `papers/`）に置いてコミットし、`open` で開く。A4の `@page` を付け、枚数の指定があれば Chrome の PDF 出力で確かめる（Artifact が写しである理由は `slide-storage.md`）
+- 「HTMLにまとめて」と言われた資料は Artifact にせず、doctype から書いた単体の HTML を案件フォルダ（論文なら `papers/`）に置いてコミットし、`open` で開く。A4の `@page` を付け、枚数の指定があれば Chrome の PDF 出力で確かめる（Artifact は写しで、置き場にしない）
 - **相手が編集する可能性がある添付は docx で渡し、PDF にしない**（事務方・共同編集者へ回す起案文書・仕様書・証明書・契約書案など）。読ませるだけなら PDF でよい。元が Google Docs なら Drive API の docx エクスポートで体裁ごと渡す
 - **CSV は BOM 付き UTF-8 で書き出す**（既定）。BOM 無しは Excel・Numbers が Shift-JIS と読んで化ける（`file -I` では気づけない）。BOM が邪魔なプログラム用の中間ファイルだけ例外。**メールに添付する CSV は例外なく BOM 付き**にし、他のツールが書き出したものも BOM 付きの写しに変えて添付する
 - md の Google Docs 化は **`markdown-to-gdocs` スキルの3段パイプライン**。**docx の Drive への直アップロード（`files.create`/`files.update` media）は体裁が崩れるので禁止**。内容を変えたら3段を再実行して新Docを作り、旧Docは Drive API でゴミ箱へ

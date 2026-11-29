@@ -1,6 +1,6 @@
 # 人物情報プロトコル
 
-人物（本人を含む全員）の固有情報を扱うときの厳守ルール（呼称 PERSON-PROTOCOL）。SessionStart のフックが起動・/clear・要約のたびに提示する（無ければ読む）。R3・R4 の実行手順の正本は `~/.claude/SESSION-END.md` Step 4。
+人物（本人を含む全員）の固有情報を扱うときの厳守ルール（呼称 PERSON-PROTOCOL）。SessionStart のフックが起動・/clear・要約のたびに提示する（無ければ読む）。R3・R4 の書き方の正本は llm-wiki の schema `AGENTS.md`「ページの更新」「sensitivityの意味」。
 
 **`~/.claude/PERSON-PROTOCOL-local.md` があれば併せて読む**（無ければスキップ）。個人・組織固有の名簿正本の所在はそちらにある。
 
