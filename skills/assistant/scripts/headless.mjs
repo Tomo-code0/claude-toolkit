@@ -61,7 +61,9 @@ const clock = (d = new Date()) => `${pad(d.getHours())}:${pad(d.getMinutes())}:$
 const say = (msg) => console.log(`[${clock()}] ${msg}`);
 const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const tilde = (p) => (p.startsWith(`${HOME}/`) ? `~${p.slice(HOME.length)}` : p);
+// Windows のパスは \ 区切りで、git が返すパスは / 区切りなので、区切りを / にそろえてから比べる
+const fwd = (p) => p.replace(/\\/g, '/');
+const tilde = (p) => (fwd(p).startsWith(`${fwd(HOME)}/`) ? `~${fwd(p).slice(fwd(HOME).length)}` : p);
 const tail = (text, n = 15) => text.trim().split('\n').slice(-n).map((l) => `    ${l}`).join('\n');
 
 const argv = process.argv.slice(2);
@@ -225,10 +227,12 @@ async function syncRepos({ apply }) {
 
 // ── claude の呼び方 ───────────────────────────────────────
 function allowedTools() {
-  // 手順書は ~/.claude/skills/assistant/scripts/… と書き、開始時のフックは実体のパスを出すので、両方の書き方を許す
+  // 手順書は ~/.claude/skills/assistant/scripts/… と書き、開始時のフックは実体のパスを出すので、両方の書き方を許す。
+  // Windows では実体のパスが \ 区切りになるので、/ 区切りの形も許す（2026-11-29、311C4W991 で ~ の形が組み立てられず、
+  // 許可が C:\Users\…\scripts/collect.mjs の混ざった形だけになっていた）
   const dirs = new Set([join(HOME, '.claude', 'skills', 'assistant', 'scripts'), HERE]);
   const prefixes = new Set();
-  for (const d of dirs) for (const form of new Set([d, tilde(d)])) {
+  for (const d of dirs) for (const form of new Set([d, fwd(d), tilde(d)])) {
     for (const s of SCRIPTS) prefixes.add(`node ${form}/${s}.mjs`);
     prefixes.add(`node ${form}/headless.mjs status`);
   }
