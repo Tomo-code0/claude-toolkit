@@ -27,11 +27,13 @@
  * 使い手が予定表で完了にしたタスクとは区別できないので、dry-run の一覧（完了にした時刻つき）を見て使い手が決める。
  *
  * 設定は deadlineTasks（credential が無ければ何もしない）。README.md「3. 設定」。
+ * --apply で最後まで通ったら data/steps.json に控える（lib/steps.mjs。--reopen は控えない）。
  */
 import { readFileSync, existsSync } from 'fs';
 import { instance } from './lib/instance.mjs';
 import { refsOf, TODO_SECTIONS } from './today-refs.mjs';
 import { tasksToken, findList, listTasks, insertTask, completeTask, reopenTask, dueOf, keyOf, KEY_PREFIX } from './lib/tasks.mjs';
+import { markStep } from './lib/steps.mjs';
 
 const INST = instance();
 const CFG = INST.cfg.deadlineTasks;
@@ -142,7 +144,7 @@ const toClose = ours.filter((t) => t.status !== 'completed' && !isLive(keyOf(t))
 console.log(`📌 載せる期日 ${wanted.length} 件 / タスクリスト「${CFG.list}」${listId ? `${tasks.length} 件` : '（まだ無い）'}`);
 for (const w of toAdd) console.log(`  + ${w.due} ${w.title}`);
 for (const t of toClose) console.log(`  ✓ ${dueOf(t)} ${t.title}（today.md のどこからも参照が消えたので完了にする）`);
-if (!toAdd.length && !toClose.length) { console.log('✅ 変更なし'); process.exit(0); }
+if (!toAdd.length && !toClose.length) { console.log('✅ 変更なし'); if (APPLY) markStep('tasks'); process.exit(0); }
 if (!APPLY) { console.log('\n（dry-run。書き込むには --apply）'); process.exit(0); }
 
 for (const w of toAdd) {
@@ -154,4 +156,5 @@ for (const w of toAdd) {
   await insertTask(token, listId, { title: w.title, notes, due: w.due });
 }
 for (const t of toClose) await completeTask(token, listId, t.id);
+markStep('tasks');
 console.log(`✅ タスクを ${toAdd.length} 件足し、${toClose.length} 件を完了にした`);

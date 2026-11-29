@@ -38,6 +38,13 @@ export function walkLedgers(dir = PROJECTS, depth = 1, out = []) {
   return out;
 }
 
+// 設定の ledgers.roots（~/Projects からの相対。"." は全体）の下の台帳から、ledgers.exclude の下にあるものを除く。
+// 設定はここで読まず、呼び手（collect.mjs・headless.mjs）が渡す
+export function ledgerPaths(roots, exclude = []) {
+  const excluded = (p) => exclude.some((x) => { const r = relative(join(PROJECTS, x), p); return r && !r.startsWith('..'); });
+  return [...new Set(roots.flatMap((r) => walkLedgers(join(PROJECTS, r))))].filter((p) => !excluded(p));
+}
+
 // 台帳を行に分ける。Windows の clone は core.autocrlf で改行が CRLF になり、'\n' で分けると行末に '\r' が残って、
 // 行末を $ で受ける正規表現（`- [ ] (.+)$`）が1行も当たらない。2026-11-12、311C4W991 で台帳35本・約700行が未処理0件として読まれた
 export const readLines = (p) => readFileSync(p, 'utf8').split(/\r?\n/);

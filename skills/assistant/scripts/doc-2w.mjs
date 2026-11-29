@@ -40,6 +40,7 @@ import { instance, need } from './lib/instance.mjs';
 import { accessToken, getDoc as fetchDoc, batchUpdate as update, paragraphs } from './lib/google.mjs';
 import { fileEvents, isFileCalendar } from './lib/calendars.mjs';
 import { tasksToken, findList, listTasks, dueOf } from './lib/tasks.mjs';
+import { markStep } from './lib/steps.mjs';
 
 // ── 設定 ───────────────────────────────────────────────
 const CFG = instance().cfg;
@@ -60,6 +61,8 @@ const arg = (name, fallback) => {
   return i !== -1 && argv[i + 1] ? argv[i + 1] : fallback;
 };
 const DAYS = parseInt(arg('--days', String(DEFAULT_DAYS)), 10);
+// 既定の範囲（明日から）で --apply が最後まで通ったら data/steps.json に控える（lib/steps.mjs）。--from で範囲を変えた実行は控えない
+const MARK = APPLY && !argv.includes('--from');
 
 // ── 日付ユーティリティ（すべて JST 前提）─────────────────
 // JST の壁時計での「今日」を YYYY-MM-DD で返す
@@ -436,6 +439,7 @@ try {
 
   if (!stale.length && !inserts.length && !oldHeadings.length) {
     console.log('✅ 変更はありません（すべて転記済み）。');
+    if (MARK) markStep('2w');
     process.exit(0);
   }
   if (!APPLY) {
@@ -458,6 +462,7 @@ try {
     inserts = buildPlan(section, byDay, targetDaysDesc);
   }
   if (inserts.length) await batchUpdate(token, toRequests(inserts));
+  if (MARK) markStep('2w');
 
   console.log(`\n✅ ${CFG.workDoc.name} を更新しました（見出しの書き換え ${oldHeadings.length} / 削除 ${stale.length} 行 / 追加 ${inserts.reduce((n, i) => n + i.text.split('\n').filter(Boolean).length, 0)} 行）`);
   console.log(`   https://docs.google.com/document/d/${DOC_ID}/edit`);

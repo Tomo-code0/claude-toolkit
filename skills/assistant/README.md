@@ -1,7 +1,7 @@
 # assistant
 
 作成日：2026-10-24
-改訂日：2026-11-12
+改訂日：2026-11-29
 
 ## 1. 概要
 
@@ -34,7 +34,7 @@
 
 - `assistant.json`：設定（4章）。これがあるフォルダをインスタンスとみなす
 - `today.md`：出力。git に入れるかはインスタンスが決める（人事など見せられない件名が混ざるなら入れない）
-- `data/`：収集結果と点検の控え（`candidates.json`・`evidence.json`・`today-refs.json`・`run-costs.csv`）。`.gitignore` に入れる
+- `data/`：収集結果と点検の控え（`candidates.json`・`evidence.json`・`today-refs.json`・`run-costs.csv`）、後半の工程の控え（`steps.json`）、無人の入口のロックと出力（`headless.lock`・`headless-claude.json`）。`.gitignore` に入れる
 - `top-priority.md`：使い手が指定した最優先課題（任意）
 - `keep-in-mind.md`：意識しておく案件（任意。`docs/design.md`「意識しておく案件」）
 - `routine.json`：生活パターン（任意。無ければ 06:00〜23:00 を空きとする）
@@ -68,6 +68,7 @@
 - `notes-to-doc.mjs`・`notes-remove.mjs`：Apple Notes の捕捉用のノートを作業用の文書へ移す（`features.appleNotes`）
 - `notice-done.mjs`：勤務先への連絡をチャットや口頭で済ませた日を `attendance-notices.csv` に残す
 - `mail-autopilot.mjs`：受信メールの自動処理。起動されるたびに、受信トレイの印の無い通を古い順に片付けて終わる。既定は試運転（判断だけで、メールに触らず、Chat にも送らない）で、`--live` で本番（`features.mailAutopilot`）。扱いと状態の持ち方は同ファイルの冒頭、部品は `scripts/mail/`（メールの層の Gmail と Outlook、規則の照合、判断、Chat）。返信の下書きと Claude での作業はまだ持たない
+- `headless.mjs`：無人の入口。定期実行から init を走らせて全部終わったかを確かめる（`init`）、ロックと今日の進み具合を見る（`status`）、インスタンスと台帳のリポジトリを追随する（`sync`）。`docs/daily-and-update.md`「7. 無人の入口」
 - `auth-google.mjs`：Google の資格情報を取る（3章）
 - `new-instance.mjs`：新しいインスタンスの骨組みを書く（3.3）。これだけはインスタンスの外から、フォルダを引数で渡して呼ぶ
 - `ledgers.mjs`：台帳を探し、返事待ちの行を読む。インスタンスの外の道具（受信メールの自動処理など）も import するので、設定を読まない。関数の形を変えるときは、import している道具も直す
@@ -153,6 +154,10 @@ node ~/.claude/skills/assistant/scripts/auth-google.mjs .google-work.json docume
 - `deadlineTasks`：外部の期日を載せる Google Tasks。`credential`（既定 なし＝使わない。スコープ `https://www.googleapis.com/auth/tasks`）、`list`（既定 `締切`。無ければ作る）。タスクは持ち主にしか見えず、共有・公開した予定表に出ない
 - `meetingBriefs`（既定 空）：会議の資料の要約の置き場の並び。`~/` で始めてよく、フォルダの名前に `*` を含めてよい（例 `~/work/*/meeting-briefs`）。ファイル名が当日の日付（`YYYYMMDD-`）で始まる md を `candidates.json` の `meetingBriefs` に渡し、today.md の「今日の予定」の会議の行からリンクする（`docs/design.md`「出力」）。要約を作るのはエンジンの外の道具
 - `prepPattern`（既定 `講義|講演|レクチャー|発表|セミナー|座長|演者|lecture`）：話す側に立つかもしれない予定の題名の目印。当たった予定は候補で、話す役かは案内の本文で確かめる（`docs/design.md`「1件ずつの完了確認」）
+- `headless`：無人の入口（`headless.mjs`。`docs/daily-and-update.md`「7. 無人の入口」）
+  - `gmailMcp`（既定 なし＝MCP をつながない）：Claude Code に登録した Gmail の MCP サーバーの名前（`~/.claude.json` の `mcpServers` の鍵）。`search_emails`・`read_email`・`list_drafts`・`create_draft` の名前の道具を持つもの。許すのはこの4つだけ
+  - `model`（既定 `opus`）：init を走らせるモデル
+  - `timeoutMinutes`（既定 55）：打ち切り。呼び手（定期実行）の打ち切りより短くする
 - `credentialDir`（既定 `~/.config/gdrive-mcp`）：資格情報のフォルダ。`oauthClient`（既定 `credentials.json`）：OAuth のクライアント
 - `archiveScript`（既定 `~/.claude/scripts/archive-action-items.py`）：閉じた行を退避する道具
 - `mailAutopilot`：受信メールの自動処理（`mail-autopilot.mjs`）

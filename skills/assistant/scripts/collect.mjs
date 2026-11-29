@@ -39,7 +39,7 @@ import { execFileSync } from 'child_process';
 import { dirname, join, relative, sep } from 'path';
 import { classifyEventTitle } from './event-kind.mjs';
 import { conflictChecker, loadRules } from './conflicts.mjs';
-import { walkLedgers, collectWaiting, readLines, lastChanged } from './ledgers.mjs';
+import { ledgerPaths, collectWaiting, readLines, lastChanged } from './ledgers.mjs';
 import { instance, need, PROJECTS, expandHome } from './lib/instance.mjs';
 import { accessToken, getDoc, paragraphs } from './lib/google.mjs';
 import { fileEvents, isFileCalendar } from './lib/calendars.mjs';
@@ -477,9 +477,7 @@ function deadlineOf(masked, tokens, today) {
   return { ...pick, overdueDays: daysBetween(last.ymd, today) };
 }
 
-// 設定の ledgers.roots（~/Projects からの相対。"." は全体）の下の台帳から、ledgers.exclude の下にあるものを除く
-const underExcluded = (p) => CFG.ledgers.exclude.some((x) => { const r = relative(join(PROJECTS, x), p); return r && !r.startsWith('..'); });
-const LEDGER_PATHS = [...new Set(CFG.ledgers.roots.flatMap((r) => walkLedgers(join(PROJECTS, r))))].filter((p) => !underExcluded(p));
+const LEDGER_PATHS = ledgerPaths(CFG.ledgers.roots, CFG.ledgers.exclude);
 
 function collectLedgers(today) {
   const paths = [...LEDGER_PATHS];
