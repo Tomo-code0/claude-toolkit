@@ -4,6 +4,7 @@
 //
 //   node claude-usage.mjs export  --machine <端末名> --out <DIR> [--idle-min 5]
 //   node claude-usage.mjs summary --in <DIR> [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--daily-out <CSV>]
+//                                 [--project <作業フォルダの名前の一部>] [--gap-min <分>]
 //
 // export は手元の記録から <DIR>/<端末名>-sessions.csv と <DIR>/<端末名>-spans.csv を書く（BOM 付き UTF-8）。
 // 既にファイルがあれば、今回の走査に無いセッションの行は残す（記録が消えた後も前回までの集計を失わない）。
@@ -347,6 +348,18 @@ function sweepByDay(intervals) {
   return out;
 }
 
+// 区間を時刻順に並べ、間隔が gapMs 以下のものをつなぐ（応答を読んで考えていた時間まで含めて数えるため）
+function joinIntervals(intervals, gapMs) {
+  const s = intervals.filter(([x, y]) => y > x).sort((p, q) => p[0] - q[0]);
+  const out = [];
+  for (const [x, y] of s) {
+    const last = out[out.length - 1];
+    if (last && x - last[1] <= gapMs) last[1] = Math.max(last[1], y);
+    else out.push([x, y]);
+  }
+  return out;
+}
+
 function cmdSummary(a) {
   if (!a.in || a.in === true) die("--in <DIR> が要る");
   const files = fs.readdirSync(a.in).filter((n) => n.endsWith("-spans.csv"));
@@ -354,7 +367,18 @@ function cmdSummary(a) {
   const since = a.since && a.since !== true ? String(a.since) : "";
   const until = a.until && a.until !== true ? String(a.until) : "";
   const inRange = (d) => (!since || d >= since) && (!until || d <= until);
-  const rows = files.flatMap((n) => readCsv(path.join(a.in, n)));
+  let rows = files.flatMap((n) => readCsv(path.join(a.in, n)));
+  if (a.project && a.project !== true) {
+    // spans には作業フォルダが無いので、sessions の project で絞る
+    const proj = new Map();
+    for (const n of fs.readdirSync(a.in).filter((x) => x.endsWith("-sessions.csv")))
+      for (const r of readCsv(path.join(a.in, n))) proj.set(r.machine + "/" + r.session_id, r.project || "");
+    const want = String(a.project);
+    rows = rows.filter((r) => (proj.get(r.machine + "/" + r.session_id) || "").includes(want));
+    if (!rows.length) die(`project に「${want}」を含むセッションが無い`);
+  }
+  const gapMin = a["gap-min"] && a["gap-min"] !== true ? Number(a["gap-min"]) : 0;
+  if (Number.isNaN(gapMin) || gapMin < 0) die("--gap-min は0以上の数");
   const iv = (r) => [Date.parse(r.start), Date.parse(r.end)];
   const machines = [...new Set(rows.map((r) => r.machine))].sort();
   const daily = [];
@@ -363,6 +387,7 @@ function cmdSummary(a) {
   const lines = [];
   const report = (label, rs) => {
     const all = sweepByDay(rs.map(iv));
+    const joined = gapMin ? sweepByDay(joinIntervals(rs.map(iv), gapMin * 60000)) : null;
     const cats = {};
     for (const c of ["cli", "vscode", "other"]) cats[c] = sweepByDay(rs.filter((r) => r.category === c).map(iv));
     const tok = new Map(), pr = new Map(), ses = new Map();
@@ -373,17 +398,20 @@ function cmdSummary(a) {
       if (!ses.has(d)) ses.set(d, new Set());
       ses.get(d).add(r.machine + "/" + r.session_id);
     }
-    let days = 0, any = 0, par = 0, sum = 0, max = 0, out = 0, prompts = 0, sessions = 0;
+    let days = 0, any = 0, par = 0, sum = 0, max = 0, out = 0, prompts = 0, sessions = 0, join = 0;
     const catAny = { cli: 0, vscode: 0, other: 0 };
     for (const d of [...all.keys()].sort()) {
       if (!inRange(d)) continue;
       const x = all.get(d);
       days++; any += x.any; par += x.par; sum += x.sum; max = Math.max(max, x.max);
+      const jd = joined ? (joined.get(d) ? joined.get(d).any : 0) : null;
+      if (joined) join += jd;
       out += tok.get(d) || 0; prompts += pr.get(d) || 0; sessions += ses.get(d) ? ses.get(d).size : 0;
       for (const c of Object.keys(catAny)) catAny[c] += cats[c].get(d) ? cats[c].get(d).any : 0;
       daily.push({
         machine: label, date: d,
         active_min: minutes(x.any).toFixed(1),
+        ...(joined ? { joined_min: minutes(jd).toFixed(1) } : {}),
         session_min_sum: minutes(x.sum).toFixed(1),
         parallel_min: minutes(x.par).toFixed(1),
         max_concurrency: x.max,
@@ -399,6 +427,7 @@ function cmdSummary(a) {
     const pct = (v) => (catSum ? ((100 * v) / catSum).toFixed(0) : "0") + "%";
     lines.push(
       `${label}: 使った日 ${days} 日、使用 ${fmtH(any)} 時間（使った日の平均 ${days ? fmtH(any / days) : "0"} 時間）、` +
+        (joined ? `間隔 ${gapMin} 分までつないだ時間 ${fmtH(join)} 時間、` : "") +
         `セッション延べ ${fmtH(sum)} 時間（平均並行 ${any ? (sum / any).toFixed(2) : "0"}）、` +
         `2つ以上並行 ${fmtH(par)} 時間、最大並行 ${max}、` +
         `CLI ${pct(catAny.cli)}・VS Code ${pct(catAny.vscode)}・その他 ${pct(catAny.other)}、` +
@@ -418,4 +447,4 @@ const args = parseArgs(process.argv.slice(2));
 const cmd = args._[0];
 if (cmd === "export") cmdExport(args);
 else if (cmd === "summary") cmdSummary(args);
-else die("使い方: claude-usage.mjs export --machine <端末名> --out <DIR> | summary --in <DIR> [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--daily-out <CSV>]");
+else die("使い方: claude-usage.mjs export --machine <端末名> --out <DIR> | summary --in <DIR> [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--daily-out <CSV>] [--project <名前の一部>] [--gap-min <分>]");
