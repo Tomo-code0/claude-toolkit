@@ -19,6 +19,10 @@ source "$(dirname "${BASH_SOURCE[0]}")/pj-platform.sh"
 
 wt="$(pj_posix "${1:?worktree}")" main="$(pj_posix "${2:?本体}")" branch="${3:?ブランチ}" default_branch="${4:?既定ブランチ}"
 shift 4
+# wt-finish.sh は worktree の中から起動するので、このプロセスも worktree を作業フォルダとして
+# 受け継ぐ。そのままでは自分が掴んだフォルダを消せず、Orca の作業場は毎回「削除に失敗しました」に
+# なる（2026-11-29、311C4W991 の記録で16回中16回失敗）。最初に worktree の外へ出る
+cd "$HOME" || cd /
 log="$HOME/.cache/pj/wt-cleanup.log"
 mkdir -p "$(dirname "$log")"
 note() { printf '%s %s %s\n' "$(date '+%F %T')" "${wt/#$HOME/~}" "$*" >> "$log"; }
