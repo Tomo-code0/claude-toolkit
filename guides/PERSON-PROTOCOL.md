@@ -54,4 +54,4 @@
 
 ## R5 客観的事実の記録先
 
-2026-07-30 決定。person-research 等の fan-out 調査で集めた客観的事実（論文全件・研究費全件・招待講演・受賞歴・同姓同名の切り分け根拠等）は、`sources/handoffs/<日付>-people-research/<slug>-research-dossier.md` に件数・数値・固有名詞・時期を間引かずに置く（代表数件への要約は禁止）。`wiki/entities/<slug>.md` は現所属・関係性・研究テーマ・接触記録の3〜5行程度の要約に留め、詳細は dossier への参照リンクだけにする。R1 の日常の参照（肩書・所属・関係性の確認）は entity だけで完結する密度を保つ。
+人物の調査で集めた客観的事実は `sources/` の dossier に間引かずに置き、entity は要約と dossier への参照に留める。置き方の正本は llm-wiki の schema `AGENTS.md`「人物の調査結果の置き場」。
