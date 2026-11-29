@@ -135,7 +135,9 @@ done_msg() {
     # 動いている Orca.exe をもう一度起動すると、新しく立ち上がらずに今の窓が前に出る
     local app; app="$(pj_win "$(dirname "$ORCA")/../../Orca.exe")"
     cmd.exe //c start "" "$app" >/dev/null 2>&1 || true
-  else
+  elif [[ -z "${SSH_CONNECTION:-}" ]]; then
+    # ssh で呼ばれたときは前に出さない。相手の Mac の Orca は画面の無い常駐（orca serve）のことがあり、
+    # そこで open -a Orca するとアプリが起動して同じプロファイルを取り合うおそれがある
     open -a Orca 2>/dev/null || true
   fi
   echo "$1$note" >&2
