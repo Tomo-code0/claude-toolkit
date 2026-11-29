@@ -204,6 +204,10 @@ MCP の送信を検査するには、同じコマンドを `"matcher": "mcp__.*_
 }
 ```
 
+## 人物情報のプロトコルの読み込み
+
+`guides/PERSON-PROTOCOL.md`（人名の漢字・役職を推測しない等の規則）と、あれば `PERSON-PROTOCOL-local.md` を、`SessionStart` の matcher `startup|resume|clear|compact` で標準出力に出し、文脈へ流し込む。スクリプトは置かず `cat` だけで、`install.py` の `ensure_person_protocol_hook` が登録する（既に SessionStart で読ませている設定には触らない）。要約（compact）を含めるのは、指示ファイルから読ませた規則が要約の後に埋もれるため（下の「応答の言語の検査」の経緯と同じ）。2026-11-29 まで配布先では登録されず、齋藤の環境でも要約のときには読み直していなかった。
+
 ## 応答の言語の検査
 
 ### 仕組み

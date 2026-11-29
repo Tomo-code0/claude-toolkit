@@ -1,6 +1,6 @@
 # 人物情報プロトコル
 
-人物（本人を含む全員）の固有情報を扱うときの厳守ルール（呼称 PERSON-PROTOCOL）。SessionStart で本ファイルが提示される。詳細は `~/.claude/LLM-WIKI.md`、R3・R4 の実行手順の正本は `~/.claude/SESSION-END.md` Step 4。
+人物（本人を含む全員）の固有情報を扱うときの厳守ルール（呼称 PERSON-PROTOCOL）。起動・再開・/clear・会話の要約のたびに SessionStart のフックで本ファイルが提示される（登録は `install.py`。提示されていなければ人物を扱う前に読む）。詳細は `~/.claude/LLM-WIKI.md`、R3・R4 の実行手順の正本は `~/.claude/SESSION-END.md` Step 4。
 
 **`~/.claude/PERSON-PROTOCOL-local.md` があれば併せて読む**（無ければスキップ）。個人・組織固有の名簿正本の所在はそちらにある。
 

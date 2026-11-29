@@ -34,6 +34,7 @@
   settings.json の statusLine     → 未設定なら追記／本スクリプトが書いた値なら更新
   settings.json の Stop・UserPromptSubmit
                                  → Webhook を設定した端末だけ、完了通知が未登録なら追記
+  settings.json の SessionStart    → 人物情報のプロトコル（guides/PERSON-PROTOCOL.md）を起動・再開・/clear・要約のたびに読ませる。未登録なら追記
   settings.json の pluginConfigs  → CLAUDE.md と AGENTS.md を両方読む設定が未設定なら追記
   llm-wiki-template（clone がある端末のみ）
                                  → pull、~/.claude/llm-wiki-template と ~/.claude/LLM-WIKI.md を張り直し、
@@ -641,6 +642,34 @@ def ensure_notify_hooks(dry: bool, quiet: bool):
     log(f"✅ settings.json の {'・'.join(added)} に完了通知を登録しました", quiet)
 
 
+PERSON_PROTOCOL_CMD = 'cat "$HOME/.claude/PERSON-PROTOCOL.md" "$HOME/.claude/PERSON-PROTOCOL-local.md" 2>/dev/null || true'
+
+
+def ensure_person_protocol_hook(dry: bool, quiet: bool):
+    """人物情報のプロトコル（guides/PERSON-PROTOCOL.md）を、起動・再開・/clear・会話の要約のたびに
+    文脈へ流し込むフックを settings.json に登録する。指示ファイルから読ませただけでは、会話の要約の後に
+    埋もれ、人名の漢字の推測を防ぐ規則が効かなくなるため（hooks/README.md の language-guard と同じ理由）。
+    既に SessionStart で PERSON-PROTOCOL.md を読ませている設定には触らない。
+    """
+    path = CLAUDE / "settings.json"
+    try:
+        settings = json.loads(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError):
+        settings = {}
+    groups = settings.setdefault("hooks", {}).setdefault("SessionStart", [])
+    if any("PERSON-PROTOCOL.md" in str(h.get("command", ""))
+           for g in groups if isinstance(g, dict)
+           for h in g.get("hooks", []) if isinstance(h, dict)):
+        return
+    groups.append({"matcher": "startup|resume|clear|compact",
+                   "hooks": [{"type": "command", "command": PERSON_PROTOCOL_CMD}]})
+    if dry:
+        log("（dry-run）settings.json の SessionStart に人物情報のプロトコルの読み込みを登録します", quiet)
+        return
+    path.write_text(json.dumps(settings, indent=2, ensure_ascii=False), encoding="utf-8")
+    log("✅ settings.json の SessionStart に人物情報のプロトコルの読み込みを登録しました", quiet)
+
+
 def ensure_claude_md(inst, dry: bool):
     """instructions/ を読ませる @行を ~/.claude/CLAUDE.md に用意する。
 
@@ -839,6 +868,7 @@ def main() -> int:
         ensure_statusline_setting(a.dry_run, a.quiet)
     if not a.no_settings:
         ensure_notify_hooks(a.dry_run, a.quiet)
+        ensure_person_protocol_hook(a.dry_run, a.quiet)
         ensure_agents_md_setting(a.dry_run, a.quiet)
     if a.git_default_branch:
         ensure_git_default_branch(a.git_default_branch, a.dry_run, a.quiet)
