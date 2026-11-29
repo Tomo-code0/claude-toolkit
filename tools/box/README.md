@@ -65,7 +65,7 @@ box <アカウント> upload 789 ./資料.pdf                            # フ�
 box <アカウント> upload-version 123 ./資料.pdf                    # 既存ファイル 123 の新しい版
 ```
 
-フォルダの一覧（`items`）・フォルダの作成（`mkdir`）・フォルダごとのアップロード（`upload-dir`）を含む全コマンドは `box --help` に出る。パスは `https://api.box.com/2.0/` からの相対で書く。応答は JSON のまま標準出力に出るので、`python3 -c` や `jq` で読む。50MB を超えるアップロード（分割アップロード）には未対応。
+フォルダの一覧（`items`）・フォルダの作成（`mkdir`）・フォルダごとのアップロード（`upload-dir`）を含む全コマンドは `box --help` に出る。パスは `https://api.box.com/2.0/` からの相対で書く。応答は JSON のまま標準出力に出るので、`python3 -c` や `jq` で読む。50MB を超えるファイルは自動で分割アップロード（upload session）にする。
 
 ## 5. 検証
 

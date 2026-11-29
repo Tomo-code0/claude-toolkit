@@ -474,15 +474,69 @@ def multipart(attributes, path):
     return {"Content-Type": "multipart/form-data; boundary=" + boundary}, b"".join(parts)
 
 
+CHUNK_THRESHOLD = 50 * 1024 * 1024  # これを超えると Box は分割アップロード（upload session）を求める
+
+
+def sha1_b64(data):
+    import base64
+    import hashlib
+    return base64.b64encode(hashlib.sha1(data).digest()).decode()
+
+
+def chunked_upload(account, session_url, session_body, path):
+    """upload session を開き、部分ごとに PUT して commit する。409 は (409, data) で返す。"""
+    import base64
+    import hashlib
+    size = os.path.getsize(path)
+    session_body = dict(session_body, file_size=size)
+    st, _, data = call(account, "POST", session_url, {"Content-Type": "application/json"},
+                       json.dumps(session_body, ensure_ascii=False).encode())
+    if st == 409:
+        return st, data
+    check(st, data)
+    sess = json.loads(data)
+    sid, part_size = sess["id"], int(sess["part_size"])
+    parts, whole = [], hashlib.sha1()
+    with open(path, "rb") as f:
+        offset = 0
+        while offset < size:
+            chunk = f.read(part_size)
+            whole.update(chunk)
+            end = offset + len(chunk) - 1
+            st, _, data = call(account, "PUT", UPLOAD + "/files/upload_sessions/" + sid, {
+                "Content-Type": "application/octet-stream",
+                "Content-Range": "bytes %d-%d/%d" % (offset, end, size),
+                "Digest": "sha=" + sha1_b64(chunk),
+            }, chunk)
+            check(st, data)
+            parts.append(json.loads(data)["part"])
+            offset = end + 1
+            sys.stderr.write("box: %d/%d MB\n" % (offset // 1048576, size // 1048576))
+    digest = "sha=" + base64.b64encode(whole.digest()).decode()
+    body = json.dumps({"parts": parts}).encode()
+    for _ in range(60):  # 202 は組み立て中。Retry-After を待ってやり直す
+        st, h, data = call(account, "POST", UPLOAD + "/files/upload_sessions/%s/commit" % sid,
+                           {"Content-Type": "application/json", "Digest": digest}, body)
+        if st != 202:
+            break
+        time.sleep(min(float(h.get("Retry-After") or h.get("retry-after") or 5), 60))
+    check(st, data)
+    return st, data
+
+
 def upload_file(account, folder_id, path, name=None, overwrite=False):
     """フォルダへ上げる。同じ名前があれば、overwrite なら新しい版として上げ、でなければ止まる。"""
-    if os.path.getsize(path) > 50 * 1024 * 1024:
-        die("50MB を超えるファイルは分割アップロードが要る（未対応）: " + path)
     name = name or os.path.basename(path)
-    h, body = multipart({"name": name, "parent": {"id": str(folder_id)}}, path)
-    st, _, data = call(account, "POST", UPLOAD + "/files/content", h, body)
+    if os.path.getsize(path) > CHUNK_THRESHOLD:
+        st, data = chunked_upload(account, UPLOAD + "/files/upload_sessions",
+                                  {"folder_id": str(folder_id), "file_name": name}, path)
+    else:
+        h, body = multipart({"name": name, "parent": {"id": str(folder_id)}}, path)
+        st, _, data = call(account, "POST", UPLOAD + "/files/content", h, body)
     if st == 409 and overwrite:
         conflict = json.loads(data).get("context_info", {}).get("conflicts", {})
+        if isinstance(conflict, list):
+            conflict = conflict[0] if conflict else {}
         if conflict.get("type") == "file":
             return upload_version(account, conflict["id"], path)
     check(st, data)
@@ -490,10 +544,11 @@ def upload_file(account, folder_id, path, name=None, overwrite=False):
 
 
 def upload_version(account, file_id, path):
-    if os.path.getsize(path) > 50 * 1024 * 1024:
-        die("50MB を超えるファイルは分割アップロードが要る（未対応）: " + path)
-    h, body = multipart({"name": os.path.basename(path)}, path)
-    st, _, data = call(account, "POST", UPLOAD + "/files/%s/content" % file_id, h, body)
+    if os.path.getsize(path) > CHUNK_THRESHOLD:
+        st, data = chunked_upload(account, UPLOAD + "/files/%s/upload_sessions" % file_id, {}, path)
+    else:
+        h, body = multipart({"name": os.path.basename(path)}, path)
+        st, _, data = call(account, "POST", UPLOAD + "/files/%s/content" % file_id, h, body)
     check(st, data)
     return json.loads(data)["entries"][0]
 
