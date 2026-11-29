@@ -18,6 +18,10 @@
  * Usage（インスタンスのフォルダで実行する）:
  *   node notes-to-doc.mjs             # dry-run（何もしない。判定だけ表示）
  *   node notes-to-doc.mjs --apply
+ *   --timeout <秒>（既定 120）：Notes の応答を待つ長さ。冷えた Notes の最初の検索は1分を超えることがある
+ *
+ * Notes の読み書きは lib/notes.mjs（許可を問われるのは AssistantNotes.app。理由は同ファイルの冒頭）。
+ * --apply で最後まで通ったら（転記するものが無かった日を含む）data/steps.json に控える（lib/steps.mjs）。
  */
 import { writeFileSync, unlinkSync } from 'fs';
 import { execFileSync } from 'child_process';
@@ -26,6 +30,8 @@ import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { instance, requireFeature, need } from './lib/instance.mjs';
 import { accessToken as tokenOf, getDoc, batchUpdate, paragraphs } from './lib/google.mjs';
+import { readNote } from './lib/notes.mjs';
+import { markStep } from './lib/steps.mjs';
 
 requireFeature('appleNotes', 'Apple Notes の取り込み');
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -37,17 +43,10 @@ const CRED = need('workDoc.credential');
 const CAPTURE_HEADING = '# Capture';
 const BACKLOG_HEADING = '# Backlog';
 const APPLY = process.argv.includes('--apply');
+const ti = process.argv.indexOf('--timeout');
+const TIMEOUT = ti === -1 ? 120 : Number(process.argv[ti + 1]);
 
 // ── Notes 側（notes-remove.mjs と同じ抽出ロジック） ─────────
-function getNotesBody() {
-  const script = `
-tell application "Notes"
-  set matches to every note whose name is "${NOTES_TITLE}"
-  if (count of matches) is 0 then return "NOTFOUND"
-  return body of item 1 of matches
-end tell`;
-  return execFileSync('osascript', ['-e', script], { encoding: 'utf8', timeout: 20_000 });
-}
 function toPlain(html) {
   return html
     .replace(/<br\s*\/?>/gi, '')
@@ -56,8 +55,12 @@ function toPlain(html) {
     .trim();
 }
 
-const raw = getNotesBody();
-if (raw.trim() === 'NOTFOUND') {
+let raw;
+try { raw = readNote(NOTES_TITLE, { timeoutSec: TIMEOUT }); } catch (e) {
+  console.error(`Apple Notes を読めない: ${e.message}`);
+  process.exit(1);
+}
+if (raw === null) {
   console.error(`「${NOTES_TITLE}」ノートが見つかりません`);
   process.exit(1);
 }
@@ -70,6 +73,7 @@ const items = [...new Set(blocks.map(toPlain).filter(Boolean).filter((t) => t !=
 
 if (!items.length) {
   console.log(`Notes の ${NOTES_TITLE} に転記対象がありません。`);
+  if (APPLY) markStep('notes');
   process.exit(0);
 }
 
@@ -83,7 +87,7 @@ const cleanup = () => { try { unlinkSync(tmpLinesFile); } catch {} };
 
 console.log('\n--- notes-remove.mjs dry-run で Notes 側の一意性を確認 ---');
 try {
-  const out = execFileSync('node', [join(HERE, 'notes-remove.mjs'), '--lines-file', tmpLinesFile], { encoding: 'utf8' });
+  const out = execFileSync(process.execPath, [join(HERE, 'notes-remove.mjs'), '--lines-file', tmpLinesFile, '--timeout', String(TIMEOUT)], { encoding: 'utf8' });
   console.log(out);
 } catch (e) {
   console.error(e.stdout || '');
@@ -138,8 +142,9 @@ if (missing.length) {
 
 // ── Notes から削除（notes-remove.mjs --apply） ────────────
 console.log('\n--- notes-remove.mjs --apply で Notes から削除 ---');
-const out = execFileSync('node', [join(HERE, 'notes-remove.mjs'), '--lines-file', tmpLinesFile, '--apply'], { encoding: 'utf8' });
+const out = execFileSync(process.execPath, [join(HERE, 'notes-remove.mjs'), '--lines-file', tmpLinesFile, '--apply', '--timeout', String(TIMEOUT)], { encoding: 'utf8' });
 console.log(out);
 cleanup();
 
+markStep('notes');
 console.log(`\n✅ 転記完了：${items.length} 行`);

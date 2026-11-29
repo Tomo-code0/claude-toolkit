@@ -33,10 +33,14 @@ const doc = cfg.workDoc.name;
 const S = `node ${join(ENGINE, 'scripts')}`;
 
 // Apple Notes の捕捉用のノートは高速捕捉専用の入口（レビューは作業用の文書の1箇所に集約する。2026-08-01 決定）。
-// collect.mjs が読む前に作業用の文書へ転記しておく。失敗しても collect.mjs は続行する（Notes は次回に残るだけ）
+// collect.mjs が読む前に作業用の文書へ転記しておく。失敗しても collect.mjs は続行する（Notes は次回に残るだけ）。
+// フック全体の打ち切り（インスタンスの .claude/settings.json、既定 90 秒）に収まるよう、Notes を待つのは 60 秒まで。
+// 無人の入口（headless.mjs）から起動されたときは、入口が claude を起こす前に長く待って取り込んでいるので、ここでは流さない
 let notes = '';
-if (cfg.features.appleNotes) {
-  const r = run('notes-to-doc.mjs', ['--apply']);
+if (cfg.features.appleNotes && process.env.ASSISTANT_HEADLESS) {
+  notes = 'Apple Notes の取り込みは、無人の入口が claude を起動する前に済ませた（headless.mjs）。';
+} else if (cfg.features.appleNotes) {
+  const r = run('notes-to-doc.mjs', ['--apply', '--timeout', '60']);
   notes = r.status === 0 ? r.out : `notes-to-doc.mjs が失敗しました（終了コード ${r.status}）。Notes の内容はそのまま残っています。\n${r.out}`;
 }
 

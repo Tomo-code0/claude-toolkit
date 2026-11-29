@@ -35,7 +35,6 @@
  */
 
 import { readFileSync, writeFileSync, statSync, mkdirSync, existsSync, readdirSync } from 'fs';
-import { execFileSync } from 'child_process';
 import { dirname, join, relative, sep } from 'path';
 import { classifyEventTitle } from './event-kind.mjs';
 import { conflictChecker, loadRules } from './conflicts.mjs';
@@ -48,6 +47,7 @@ import { readMailFile } from './lib/mail-files.mjs';
 import { fetchHolidays } from './lib/holidays.mjs';
 import { judgeRule, loadMarks, MARKS_FILE, withRuleDefaults } from './notices.mjs';
 import { header, myAddresses, kindOf } from './lib/gmail-kind.mjs';
+import { readNote } from './lib/notes.mjs';
 
 // 台帳のパスは today.md の参照と pj リンクに使うので、Windows でも / で区切る
 const relPath = (from, to) => relative(from, to).split(sep).join('/');
@@ -246,20 +246,15 @@ function recentZone(paras, today) {
 // ── Apple Notes ────────────────────────────────────────
 function fetchNotes() {
   if (NO_NOTES) return { found: false, skipped: true, lines: [] };
-  const script = `
-tell application "Notes"
-  set matches to every note whose name is "${NOTES_TITLE}"
-  if (count of matches) is 0 then return "NOTFOUND"
-  return body of item 1 of matches
-end tell`;
+  // 読み書きの正本は lib/notes.mjs。開始時は notes-to-doc.mjs が先に読んで Notes が温まっているので、待つのは短くてよい
   let body;
   try {
-    body = execFileSync('osascript', ['-e', script], { encoding: 'utf8', timeout: 20_000 });
+    body = readNote(NOTES_TITLE, { timeoutSec: 30 });
   } catch (e) {
-    warn(`Apple Notes を読めませんでした（自動化許可か Notes.app の状態を確認）: ${String(e.message).slice(0, 120)}`);
+    warn(`Apple Notes を読めませんでした: ${String(e.message).slice(0, 200)}`);
     return { found: false, error: true, lines: [] };
   }
-  if (body.trim() === 'NOTFOUND') {
+  if (body === null) {
     warn(`Apple Notes に「${NOTES_TITLE}」ノートがありません。action-items.md「出口の設置」参照`);
     return { found: false, lines: [] };
   }

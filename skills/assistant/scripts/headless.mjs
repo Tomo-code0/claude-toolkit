@@ -11,11 +11,14 @@
  *   2. 今日の完了の記録（data/steps.json の init。lib/steps.mjs）があれば、何もせず 0 で終わる
  *   3. インスタンスと台帳のリポジトリを fetch し、fast-forward で追随する（sync。止まる条件は syncRepos の冒頭）。
  *      止まる条件に1つでも当たれば、どのリポジトリも動かさずに止まる
- *   4. claude -p で init を走らせる。無人の印は環境変数 ASSISTANT_HEADLESS（値はこのロックの id）。
+ *   4. Apple Notes の取り込み（features.appleNotes の Mac）を、claude を起こす前に notes-to-doc.mjs --apply で済ませる。
+ *      冷えた Notes の最初の検索は1分を超え、開始時のフックの打ち切りに収まらないため、ここで長く待つ（NOTES_TIMEOUT）。
+ *      失敗しても init は続ける（Notes は次の回に残る）が、完了の確かめで落ちる
+ *   5. claude -p で init を走らせる。無人の印は環境変数 ASSISTANT_HEADLESS（値はこのロックの id）。
  *      道具は allowedTools() に列挙したものだけで、dontAsk により列挙に無いものは聞かずに拒まれる
- *   5. 確かめる：today.md が今日の日付で origin にあり（push 済み）、check-today.mjs・check-names.mjs を通り、
- *      後半の工程（記録用の文書へ移す・締切のタスク・2w）の今日の控えがある。通ったときだけ今日の完了を記録する
- *   6. ロックを外す
+ *   6. 確かめる：today.md が今日の日付で origin にあり（push 済み）、check-today.mjs・check-names.mjs を通り、
+ *      Notes の取り込みと後半の工程（記録用の文書へ移す・締切のタスク・2w）の今日の控えがある。通ったときだけ今日の完了を記録する
+ *   7. ロックを外す
  * 打ち切りは timeoutMinutes（設定の headless）。claude を自分のプロセスグループで起動し、打ち切りと、入口が止められたときは
  * グループごと止めてからロックを外す。
  * commit・push はしない（init の手順だけが持つ。担い手を2つにしない）。途中で止まった日は、次に呼ばれたときに init を
@@ -24,8 +27,8 @@
  *
  * 終了コード：0 今日の init が全部終わった（すでに終わっていた日を含む）／1 失敗／2 使い方の誤り／3 別の入口が走っている。
  * status は 0（進めてよい）か 3（別の入口が走っている）、sync は 0（追随した）・1（止まった）・3。
- * --dry-run は claude を呼ばない。ロックを取らず、merge も記録もせず、ロック・同期（fetch は行う）・完了の判定・組み立てた
- * コマンドを表示する。
+ * --dry-run は claude を呼ばない。ロックを取らず、merge も記録もせず、ロック・同期（fetch は行う）・Notes の読み取り
+ * （書き込まない）・完了の判定・組み立てたコマンドを表示する。
  */
 import { spawn, spawnSync, execFile } from 'child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs';
@@ -49,8 +52,9 @@ const SCRIPTS = ['collect', 'evidence', 'check-today', 'check-names', 'close-ite
 const GMAIL_TOOLS = ['search_emails', 'read_email', 'list_drafts', 'create_draft'];
 // Claude Code の組み込みの道具。Agent（旧名 Task）は Sonnet のサブエージェントに使う
 const BUILTIN = ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Agent', 'Task', 'TodoWrite', 'ToolSearch'];
-// 後半の工程の控えの名前と、控えを書くスクリプト
-const STEPS = { log: 'doc-log.mjs', tasks: 'deadline-tasks.mjs', '2w': 'doc-2w.mjs' };
+// 確かめる工程の控えの名前と、控えを書くスクリプト
+const STEPS = { notes: 'notes-to-doc.mjs', log: 'doc-log.mjs', tasks: 'deadline-tasks.mjs', '2w': 'doc-2w.mjs' };
+const NOTES_TIMEOUT = 300; // 秒。Notes の応答を待つ長さ（冷えた最初の検索に2026-11-29 は87秒）
 
 const pad = (n) => String(n).padStart(2, '0');
 const clock = (d = new Date()) => `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
@@ -314,8 +318,18 @@ async function runClaude(owner, args) {
   return { code, timedOut, minutes: Math.round((Date.now() - t0) / 60_000), out, raw: out ? '' : (() => { try { return readFileSync(outFile, 'utf8').slice(0, 500); } catch { return ''; } })() };
 }
 
+// ── Apple Notes ─────────────────────────────────────────
+// 読み書きは lib/notes.mjs（AssistantNotes.app。許可の扱いは同ファイルの冒頭）
+function importNotes(apply) {
+  const args = [join(HERE, 'notes-to-doc.mjs'), '--timeout', String(NOTES_TIMEOUT), ...(apply ? ['--apply'] : [])];
+  const r = spawnSync(process.execPath, args, { cwd: INST.dir, encoding: 'utf8', timeout: (NOTES_TIMEOUT * 3 + 60) * 1000 });
+  const out = tail(`${r.stdout || ''}${r.stderr || ''}`, 20);
+  return `${out}\n  → ${r.status === 0 ? '通った' : `失敗（終了コード ${r.status ?? r.error?.code}）。Notes は次の回に残る`}`;
+}
+
 // ── 確かめ ───────────────────────────────────────────────
-const requiredSteps = () => [CFG.logDoc?.id && 'log', CFG.deadlineTasks?.credential && 'tasks', '2w'].filter(Boolean);
+const notesOn = () => CFG.features.appleNotes && process.platform === 'darwin';
+const requiredSteps = () => [notesOn() && 'notes', CFG.logDoc?.id && 'log', CFG.deadlineTasks?.credential && 'tasks', '2w'].filter(Boolean);
 
 /** 今日の init が全部終わったか。返すのは当たらなかった点の並び（空なら終わっている） */
 function verify(today) {
@@ -386,8 +400,12 @@ async function dryRun(today) {
   const r = await syncRepos({ apply: false });
   console.log(r.lines.join('\n'));
   console.log(`   → ${r.ok ? '続ける' : 'ここで止まり、終了コード 1 で終わる'}`);
+  if (notesOn()) {
+    console.log(`4. Apple Notes の取り込み（notes-to-doc.mjs --apply、Notes を待つのは ${NOTES_TIMEOUT} 秒まで）。試運転では --apply を付けずに読むだけ流す`);
+    console.log(importNotes(false));
+  } else console.log('4. Apple Notes の取り込み：この設定・端末では行わない');
   const v = spawnSync('claude', ['--version'], { encoding: 'utf8' });
-  console.log(`4. claude を走らせる（${v.status === 0 ? v.stdout.trim() : `claude が見つからない: ${v.error?.code || v.stderr}`}。打ち切り ${H.timeoutMinutes} 分、プロセスグループごと止める）`);
+  console.log(`5. claude を走らせる（${v.status === 0 ? v.stdout.trim() : `claude が見つからない: ${v.error?.code || v.stderr}`}。打ち切り ${H.timeoutMinutes} 分、プロセスグループごと止める）`);
   console.log(`   作業ディレクトリ：${INST.dir}`);
   console.log('   環境変数：ASSISTANT_HEADLESS=<このロックの id>');
   let args;
@@ -399,7 +417,7 @@ async function dryRun(today) {
   }
   console.log('   標準入力に渡す依頼文：');
   console.log(PROMPT.split('\n').map((l) => `     | ${l}`).join('\n'));
-  console.log(`5. 確かめ（今の状態で判定した場合。${describeToday(todayState())}）`);
+  console.log(`6. 確かめ（今の状態で判定した場合。${describeToday(todayState())}）`);
   const p = verify(today);
   console.log(p.length ? p.map((x) => `   ✖ ${x}`).join('\n') : '   ✅ 今日の init は全部終わっている（完了を記録して 0 で終わる）');
 }
@@ -427,6 +445,7 @@ async function initCmd() {
     const r = await syncRepos({ apply: true });
     say(`同期\n${r.lines.join('\n')}`);
     if (!r.ok) { say('同期できないので init を走らせずに止まる'); return 1; }
+    if (notesOn()) say(`Apple Notes の取り込み\n${importNotes(true)}`);
     say(`claude（${H.model}）で init を走らせる。打ち切り ${H.timeoutMinutes} 分`);
     const c = await runClaude(owner, args);
     const o = c.out;

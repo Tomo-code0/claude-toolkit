@@ -16,6 +16,7 @@
  *   node notes-remove.mjs --line "Kentaについて考察する。" --apply
  *
  *   --lines-file は1行1件の平文。空行と # 始まりの行は無視する。
+ *   --timeout <秒>（既定 120）：Notes の応答を待つ長さ。読み書きは lib/notes.mjs
  *
  * 中止する条件（いずれも黙って進めない）：
  *   - 「Capture」ノートが見つからない
@@ -23,11 +24,9 @@
  *   - body に <ul>・<ol>・<table> など <div> 以外の入れ子構造がある（想定外の破壊防止）
  *   - 削除後、読み戻して該当行が残っている
  */
-import { readFileSync, writeFileSync, unlinkSync } from 'fs';
-import { execFileSync } from 'child_process';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { readFileSync } from 'fs';
 import { instance, requireFeature } from './lib/instance.mjs';
+import { readNote, writeNote } from './lib/notes.mjs';
 
 requireFeature('appleNotes', 'Apple Notes の取り込み');
 const NOTES_TITLE = instance().cfg.appleNotes.title;
@@ -36,7 +35,9 @@ const NOTES_TITLE = instance().cfg.appleNotes.title;
 const argv = process.argv.slice(2);
 const APPLY = argv.includes('--apply');
 const targets = [];
+let TIMEOUT = 120;
 for (let i = 0; i < argv.length; i++) {
+  if (argv[i] === '--timeout' && argv[i + 1]) TIMEOUT = Number(argv[++i]);
   if (argv[i] === '--line' && argv[i + 1]) targets.push(argv[++i].trim());
   if (argv[i] === '--lines-file' && argv[i + 1]) {
     for (const l of readFileSync(argv[++i], 'utf8').split('\n')) {
@@ -52,13 +53,12 @@ if (!targets.length) {
 
 // ── Apple Notes ────────────────────────────────────────
 function getBody() {
-  const script = `
-tell application "Notes"
-  set matches to every note whose name is "${NOTES_TITLE}"
-  if (count of matches) is 0 then return "NOTFOUND"
-  return body of item 1 of matches
-end tell`;
-  return execFileSync('osascript', ['-e', script], { encoding: 'utf8', timeout: 20_000 });
+  try {
+    return readNote(NOTES_TITLE, { timeoutSec: TIMEOUT }) ?? 'NOTFOUND';
+  } catch (e) {
+    console.error(`Apple Notes を読めない: ${e.message}`);
+    process.exit(1);
+  }
 }
 
 function toPlain(html) {
@@ -115,19 +115,11 @@ const removeIdx = new Set(plan.map((p) => p.index));
 const newBlocks = blocks.filter((_, i) => !removeIdx.has(i));
 const newBody = newBlocks.join('\n');
 
-const tmpFile = join(tmpdir(), `notes-body-${Date.now()}.html`);
-writeFileSync(tmpFile, newBody, 'utf8');
 try {
-  const setScript = `
-set theFile to POSIX file "${tmpFile}"
-set theText to read theFile as «class utf8»
-tell application "Notes"
-  set matches to every note whose name is "${NOTES_TITLE}"
-  set body of item 1 of matches to theText
-end tell`;
-  execFileSync('osascript', ['-e', setScript], { encoding: 'utf8', timeout: 20_000 });
-} finally {
-  unlinkSync(tmpFile);
+  if (!writeNote(NOTES_TITLE, newBody, { timeoutSec: TIMEOUT })) throw new Error(`「${NOTES_TITLE}」ノートが見つからない`);
+} catch (e) {
+  console.error(`Apple Notes に書けない: ${e.message}`);
+  process.exit(1);
 }
 
 // 読み戻して消えたことを確認する

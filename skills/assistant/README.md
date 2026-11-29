@@ -65,7 +65,7 @@
 - `doc-log.mjs`：作業用の文書の前日分を記録用の文書へ移す
 - `doc-done.mjs`：やったことを作業用の文書へ書く（`features.done`）
 - `doc-remove.mjs`・`doc-migrate.mjs`：作業用の文書の行を台帳へ移し、文書から消す
-- `notes-to-doc.mjs`・`notes-remove.mjs`：Apple Notes の捕捉用のノートを作業用の文書へ移す（`features.appleNotes`）
+- `notes-to-doc.mjs`・`notes-remove.mjs`：Apple Notes の捕捉用のノートを作業用の文書へ移す（`features.appleNotes`）。Notes の読み書きは `lib/notes.mjs` が小さなアプレットに任せる（5.1）
 - `notice-done.mjs`：勤務先への連絡をチャットや口頭で済ませた日を `attendance-notices.csv` に残す
 - `mail-autopilot.mjs`：受信メールの自動処理。起動されるたびに、受信トレイの印の無い通を古い順に片付けて終わる。既定は試運転（判断だけで、メールに触らず、Chat にも送らない）で、`--live` で本番（`features.mailAutopilot`）。扱いと状態の持ち方は同ファイルの冒頭、部品は `scripts/mail/`（メールの層の Gmail と Outlook、規則の照合、判断、Chat）。返信の下書きと Claude での作業はまだ持たない
 - `headless.mjs`：無人の入口。定期実行から init を走らせて全部終わったかを確かめる（`init`）、ロックと今日の進み具合を見る（`status`）、インスタンスと台帳のリポジトリを追随する（`sync`）。`docs/daily-and-update.md`「7. 無人の入口」
@@ -193,6 +193,7 @@ node ~/.claude/skills/assistant/scripts/auth-google.mjs .google-work.json docume
 - Node.js 18 以上（`fetch` を使う）。外部のパッケージは使わない
 - Mac と Windows で動くように書く。ホームは `os.homedir()` で取り（PowerShell では `HOME` が未定義のことがある）、パスは `path.join` で組む。today.md と台帳の参照に出すパスは Windows でも `/` で区切る。開始時の収集は bash と jq に頼らない
 - `features.appleNotes`・`features.pjLinks` は Mac だけで動く
+- `features.appleNotes` の Notes の読み書きは、エンジンが初めて使うときに `~/Library/Application Support/assistant/AssistantNotes.app` を作って任せる。その端末で一度、AssistantNotes に Notes の操作を許す画面が出る。許可はアプレットに付くので、端末のアプリ・定期実行・node の更新のどれから呼んでも効く。理由は `scripts/lib/notes.mjs` の冒頭
 
 ### 5.2. Windows
 
