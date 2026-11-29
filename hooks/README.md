@@ -290,6 +290,8 @@ osascript -e 'do shell script "install -d -m 755 /etc/codex && install -m 644 '"
 
 - 検査の対象は cwd と、セッション中に Write・Edit したファイルが属する全リポジトリ。cwd だけを見ると、別プロジェクトへ書いた成果物の未コミットを見逃す（2026-11-11、jaspehr のセッションが `presentation` へ書いたデッキが未追跡のまま残った）
 - 直近のユーザー発言に「終了・終わり・終え」があり、未コミット・未 push があれば block して commit & push させる。それ以外は警告（systemMessage）だけで、同じセッションでは30分に1回まで
+- 「ユーザー発言」は人が打った記録だけを見る。サブエージェントの報告・フックの返し・タスクの通知も type が user の記録なので、`isMeta`・`origin.kind`・`turnOrigin`・ツールの結果で除く。除かずにいた 2026-11-29、サブエージェントの報告の「開始・終了の規則」に反応して止めた
+- block の理由には、commit & push の後の最後の発言に、止められる前の返答を載せ直すよう書く（`instructions/tools.md`「Stop フックに止められたとき」）。フォーカスモードなどではユーザーに最後の発言しか見えず、止められる前の返答が届かないため
 - fetch はしない。未 push は upstream（無ければ `origin/main`）との差で数える
 
 ```json

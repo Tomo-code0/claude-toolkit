@@ -5,7 +5,7 @@ SESSION-END.md の Step 5 を機械で支える歯止め。cwd のリポジト�
 Write・Edit したファイルの属するリポジトリをすべて見る（別プロジェクトへ書いた成果物が
 未追跡のまま残る事故への対策。2026-11-11 の岡田先生向けデッキ）。
 
-- 直近のユーザー発言が「終了・終わり・終え」を含むとき：未コミット・未 push があれば
+- 直近のユーザー発言（人が打ったものだけ。サブエージェントの報告・フックの返し・通知は除く）が「終了・終わり・終え」を含むとき：未コミット・未 push があれば
   decision "block" を返し、commit & push させる（stop_hook_active の再入では止めない）
 - それ以外：警告（systemMessage）を出すだけで止めない。同じセッションでは30分に1回まで
 - 何も無ければ無言。fetch はしない（遅くなるため）。未 push は upstream か origin/main との差で数える
@@ -37,14 +37,33 @@ def toplevel(path):
     return out.strip() if rc == 0 and out.strip() else None
 
 
+def is_human_prompt(e):
+    """人が打った依頼の記録か。サブエージェントの報告・フックの返し・タスクの通知・ツールの結果は除く。
+
+    これらも type が user の記録で、本文が「<」で始まらないことがある。除かないと、報告の中の
+    「開始・終了の規則」のような語を終了の依頼と取り違える（2026-11-29、サブエージェントの報告に反応して止めた）。
+    """
+    if e.get("type") != "user" or e.get("isMeta") or e.get("isCompactSummary") or e.get("isSidechain"):
+        return False
+    origin = e.get("origin")
+    if isinstance(origin, dict) and origin.get("kind") not in (None, "human"):
+        return False
+    if e.get("turnOrigin") not in (None, "human"):
+        return False
+    c = e.get("message", {}).get("content")
+    if isinstance(c, list) and any(isinstance(x, dict) and x.get("type") == "tool_result" for x in c):
+        return False
+    return True
+
+
 def last_user_text(events):
     last = ""
     for e in events:
-        if e.get("type") != "user":
+        if not is_human_prompt(e):
             continue
         c = e.get("message", {}).get("content")
         if isinstance(c, list):
-            c = " ".join(x.get("text", "") for x in c if x.get("type") == "text")
+            c = " ".join(x.get("text", "") for x in c if isinstance(x, dict) and x.get("type") == "text")
         if isinstance(c, str) and c.strip() and not c.lstrip().startswith("<"):
             last = c
     return last
@@ -88,7 +107,9 @@ def main():
     msg = "未コミット・未 push のリポジトリがあります：\n" + "\n".join(problems)
     ending = bool(END.search(last_user_text(events)))
     if ending and not data.get("stop_hook_active"):
-        print(json.dumps({"decision": "block", "reason": msg + "\nSESSION-END.md の Step 5 に従い、すべて commit & push してから終えること（確認は取らない）。"}, ensure_ascii=False))
+        print(json.dumps({"decision": "block", "reason": msg + "\nSESSION-END.md の Step 5 に従い、すべて commit & push してから終えること（確認は取らない）。"
+                          "その後の最後の発言は、tools.md「Stop フックに止められたとき」のとおり、止められる前の返答を省かずに載せ直し、"
+                          "commit & push の結果は末尾に一言だけ添える。"}, ensure_ascii=False))
         return
     sid = data.get("session_id", "x")
     stamp = os.path.join(os.environ.get("TMPDIR", "/tmp"), f"uncommitted-repos-check-{sid}")
