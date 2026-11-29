@@ -1,7 +1,7 @@
 # dropbox-mcp
 
 作成日：2026-09-07
-改訂日：2026-11-12
+改訂日：2026-11-29
 
 ## これは何か
 
@@ -79,6 +79,12 @@ DROPBOX_APP_KEY=<App_key> DROPBOX_APP_SECRET=<App_secret> DROPBOX_TOKEN_FILE=<�
 ```
 
 ファイルパスを渡すと一時ディレクトリへダウンロードし、`dropbox_list_folder` の `size` と突き合わせてバイト単位で壊れていないか確認できる。App key/secret はコマンドライン引数に直書きせず、環境変数越しに渡すこと（シェル履歴・プロセス一覧に残さないため）。
+
+## 接続の不具合
+
+「claude.ai Dropbox」（Dash、`mcp__claude_ai_Dropbox__*`）は使わない。接続済みと表示されても、どのツールも `missing required resultType` のプロトコルエラーを返す（2026-09-06・09-16 に確認）。この自前実装が繋がらないときも Dash へ迂回せず、こちらを直す。
+
+移設でパスが変わると、`~/.claude.json` に残った旧パスが `CONNECTION_CLOSED` を出す（2026-09-16、`ai-environment/scripts/dropbox-mcp/` から移して登録が旧パスのままだった）。新しい配置で `npm install --omit=dev` を済ませ、登録のパスを直す（上の「MCP 登録」）。
 
 ## ツール
 

@@ -92,7 +92,7 @@ def main() -> int:
         msgs.append(
             "【日付規約】作成日・改訂日の2行がファイルの1行目に置かれています。"
             "1行目は H1 見出し（文書の題名）とし、日付の2行はその直後に移してください"
-            "（正本: ~/.claude/instructions/principles.md「文書の日付」）。"
+            "（正本: ~/.claude/conventions/living-doc-structure.md「日付」）。"
         )
     if offenders:
         msgs.append(

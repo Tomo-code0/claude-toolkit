@@ -3,8 +3,8 @@
 
 使い方: check-md-links.py <md ファイルまたはディレクトリ>...
 リンク切れがあれば一覧を出して終了コード 1、無ければ何も出さず 0。
-対象外: http(s)・mailto・#アンカーのみ・コードブロック内。
-規約の正本: instructions/principles.md「md 内のリポジトリ内ファイルへの参照」
+対象外: http(s)・mailto・#アンカーのみ・コードブロック内・インラインコード（`...`）内。
+規約の正本: conventions/living-doc-structure.md「リポジトリ内のファイルへのリンク」
 """
 import re
 import sys
@@ -13,6 +13,7 @@ from pathlib import Path
 
 LINK = re.compile(r"\[[^\]]*\]\((<[^>]+>|[^)\s]+)\)")
 FENCE = re.compile(r"^\s*(```|~~~)")
+INLINE_CODE = re.compile(r"`+[^`]*`+")
 
 
 def md_files(args):
@@ -32,7 +33,7 @@ def check(path):
             continue
         if in_code:
             continue
-        for m in LINK.finditer(line):
+        for m in LINK.finditer(INLINE_CODE.sub("", line)):
             t = m.group(1).strip("<>")
             if re.match(r"^(https?:|mailto:|#)", t):
                 continue

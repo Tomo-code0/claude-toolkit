@@ -8,7 +8,7 @@ Claude Code用の汎用Skill・規約集。プロジェクト非依存のツー�
 
 | 規約 | 内容 |
 |---|---|
-| [living-doc-structure](conventions/living-doc-structure.md) | 生きた文書（`overview.md` 等）の構成。見出しは名詞句のみ・連番は1始まり・履歴を本文に溜めない |
+| [living-doc-structure](conventions/living-doc-structure.md) | mdの書き方（見出し・章番号・日付・URL・相対リンク）と、生きた文書（`overview.md` 等）の構成。見出しは名詞句のみ・連番は1始まり・履歴を本文に溜めない |
 | [action-items-convention](conventions/action-items-convention.md) | `action-items.md` の運用と完了項目のアーカイブ |
 | [sop-manual-authoring](conventions/sop-manual-authoring.md) | SOP・手順書・業務マニュアルの標準構成と記述作法 |
 | [spreadsheet-structure](conventions/spreadsheet-structure.md) | スプレッドシート設計（入力層／表示層の分離・tidy table・権限境界でファイル分割） |
@@ -20,6 +20,7 @@ Claude Code用の汎用Skill・規約集。プロジェクト非依存のツー�
 | [case-record-single-location](conventions/case-record-single-location.md) | 案件（出張・イベント・治験など）の情報を1案件1フォルダに集める置き場の決め方 |
 | [secret-handling](conventions/secret-handling.md) | APIキー・トークン・パスワードを画面にもリポジトリにも出さない扱い方 |
 | [numbering-starts-at-one](conventions/numbering-starts-at-one.md) | 人が読む番号は1から始め、0番を作らない |
+| [calendar-events](conventions/calendar-events.md) | Google Calendar の予定の場所の欄・作業の備忘を予定にしない・終日の予定を「予定あり」にする |
 
 配置は `install.py` が行う（下記「インストール」）。`instructions/principles.md` を `~/.claude/CLAUDE.md` から読み込むと、その「作業種別ごとの規約」の節に従って、Claude が作業種別に応じて読みに行く。
 
@@ -43,7 +44,7 @@ Claude Code用の汎用Skill・規約集。プロジェクト非依存のツー�
 
 ## 収録スキル
 
-**グローバル配置**（`~/.claude/skills/` へ配置し全プロジェクトで発見させる）12件：
+**グローバル配置**（`~/.claude/skills/` へ配置し全プロジェクトで発見させる）13件：
 
 | スキル | 内容 |
 |---|---|
@@ -59,6 +60,7 @@ Claude Code用の汎用Skill・規約集。プロジェクト非依存のツー�
 | [pj](skills/pj/SKILL.md) | 作業内容の文から ~/Projects の行き先を選び、Orca の作業場か新しい窓（Mac は iTerm2、Windows は Windows Terminal）で claude を起動する。worktree の統合（wt-finish.sh）も持つ |
 | [survey-answer](skills/survey-answer/SKILL.md) | 官公庁・学会などの実態調査・アンケートに、組織の資料から回答案を作り、資料で埋まらない設問は照会メールの下書きにし、確認を取ってから入力・送信して控えを残す。組織ごとの情報源の対応はプロジェクト側の文書に持つ |
 | [agents-md-migrate](skills/agents-md-migrate/SKILL.md) | プロジェクトの指示ファイルを `CLAUDE.md` から `AGENTS.md`（Claude Code・Codex・agy が共通に読む名前）へ移す。計画を見せてから git mv・リンクの書き換え・コミットまで行う |
+| [notes-send](skills/notes-send/SKILL.md) | まとめ・行程・チェックリスト・md を、iPhone で読みやすい文字の大きさの Apple Notes のノートにして送る。プレビューで確認を取ってから送り、読み戻して確かめる（macOS のみ） |
 
 **用途が特定の業務に閉じるもの**（これも `install.py` が `~/.claude/skills/` へ置く）4件：
 

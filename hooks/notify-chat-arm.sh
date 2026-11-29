@@ -3,7 +3,7 @@
 # 時点で Google Chat へ1回だけ通知が出るようにする。既定では通知は出ない。
 #
 # 要約は標準入力から1行で受け取る。引数で渡さないのは、Bash ツール経由で非 ASCII が
-# 壊れることがあるため（~/.claude/instructions/tools.md「シェルスクリプトの生成」）。
+# 壊れることがあるため（~/.claude/WINDOWS.md「非 ASCII の受け渡し」）。
 #
 #   ~/.claude/hooks/notify-chat-arm.sh once <<'EOF'
 #   SDTM の適合性検証を回す

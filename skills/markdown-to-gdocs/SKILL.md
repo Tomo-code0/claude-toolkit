@@ -1,6 +1,6 @@
 ---
 name: markdown-to-gdocs
-description: markdownやdocxをテンプレート体裁のGoogle Docsとして共有ドライブ・Google ドライブに作成したいとき（「Google Docsにアップして」「共有ドライブにドキュメント化して」等）に使うスキル。要事前セットアップ（自分のGoogle Cloud OAuthクライアント）。
+description: markdownやdocxをテンプレート体裁のGoogle Docsとして共有ドライブ・Google ドライブに作成したいとき（「Google Docsにアップして」「共有ドライブにドキュメント化して」等）に使うスキル。mdのGoogle Docs化は必ずこのスキルの3段パイプラインを通す。パイプラインを通さずにdocxをDriveへ直接アップロード（`files.create`/`files.update`のmedia）すると体裁が崩れるので禁止。要事前セットアップ（自分のGoogle Cloud OAuthクライアント）。
 ---
 
 # Markdown → Google Docs 変換・アップロード・体裁適用
@@ -18,6 +18,7 @@ node <このSKILL.mdのディレクトリ>/scripts/upload-gdoc.mjs foo.docx <fol
 node <このSKILL.mdのディレクトリ>/scripts/format-gdoc.mjs <docID> --account <account> --preset formal-ja  # 体裁適用（在り物Docにその場で適用）
 ```
 
+- mdのGoogle Docs化は、この3段を必ず通す。3段を通さないdocxのDriveへの直アップロード（`files.create`/`files.update`のmedia）は体裁が崩れるので禁止。
 - `--account <name>` は認証情報ファイル `~/.config/gdrive-mcp/.gdrive-credentials-<name>-rw.json` を切り替える。省略時は `default`。
 - 体裁の再調整は `format-gdoc.mjs <docID>` を再実行するだけ（再アップロード不要）。
 - 内容を変えたら 1→3 を再実行して新Docを作る（旧Docは Drive API でゴミ箱へ）。

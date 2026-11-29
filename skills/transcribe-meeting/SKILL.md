@@ -1,6 +1,6 @@
 ---
 name: transcribe-meeting
-description: 会議・打ち合わせの録音ファイルから議事録を作りたいとき（「文字起こしして」「議事録にして」等）に使うスキル。話者名付きトランスクリプト・ケバ取り版・凝縮版の3ファイルを生成する。
+description: 会議・打ち合わせの録音ファイルから議事録を作りたいとき（「文字起こしして」「議事録にして」等）に使うスキル。話者名付きトランスクリプト・ケバ取り版・凝縮版の3ファイルを生成する。gitに入れてよいのは凝縮版（summary）だけで、逐語・ケバ取り・音声は除外する（範囲と.gitignoreの例はStep 6）。
 ---
 
 # 会議録音から議事録3点セット
@@ -207,9 +207,24 @@ open <stem>/<stem>_transcript.txt <stem>/<stem>_verbatim.txt <stem>_summary.md
 
 音声ファイルの既定の置き場（Downloads 等）は一時置き場であり、最終保存先ではない。**Step 5 の完了報告時に、summary（および必要なら transcript/verbatim）を対象プロジェクトの正本ディレクトリへ移動することを必ず提案する。**
 
-- ファイル名はプロジェクトのファイル命名規約に従う（例：確定日付＋会議名を前方 prefix にした `YYYYMMDD_<会議名>_summary.md`）
+- ファイル名はプロジェクトのファイル命名規約に従う（例：確定日付を前方prefixにした`YYYYMMDD-<会議名の英語kebab-case>-summary.md`。リポジトリのmdの命名は`~/.claude/conventions/file-naming-and-folder-hygiene.md`「リポジトリのmdの命名」）
 - 移動先プロジェクトが自明でなければ、Step 1 の情報収集時点でユーザーに確認する
-- 音声・チャンク・中間txt・`<stem>_usage.json` が入った `<stem>/` 素材フォルダは機密性・容量の観点からリポジトリに含めない運用が一般的。移動する場合もプロジェクトの `.gitignore` 方針に従う
+- git 管理するのは summary だけ。transcript（逐語）・verbatim（ケバ取り）・`<stem>_usage.json`・音声・チャンク（`<stem>/` 素材フォルダ）はリポジトリに含めず、`attachments/<日付>/` 等のローカル置き場に留め、プロジェクトの `.gitignore` で除外する。逐語には人物の状態・評価に関する生の発言（健康状態・メンタル・力量評価など）がそのまま残り、一度コミットすると private リポジトリでも履歴の書き換えと force push なしには消せないため。summary は同じ事実を扱う場合も、要約の過程で文脈と表現が整理される
+- 除外パターンの例（プロジェクトの `.gitignore`）。stemが`_`区切りの既定の形と、日本語のstemを英語kebab-caseに改名したときの`-`区切りの形の両方を入れる
+
+  ```
+  *_transcript.txt
+  *_transcript.txt.bak
+  *_verbatim.txt
+  *_usage.json
+  *-transcript.txt
+  *-transcript.txt.bak
+  *-verbatim.txt
+  *-usage.json
+  *.m4a.txt
+  ```
+
+- この規約より前にコミットされた逐語ファイルを見つけたら、`git rm --cached` で追跡から外すことを提案する（過去のコミットには残る旨も併せて伝える）
 
 ## オプション
 
