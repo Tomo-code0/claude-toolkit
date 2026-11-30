@@ -53,21 +53,23 @@
 
 インスタンスのフォルダを作業ディレクトリにして `node ~/.claude/skills/assistant/scripts/<名前>.mjs` で呼ぶ。スクリプトは作業ディレクトリから上へたどって `assistant.json` を探す。見つかったフォルダが git の作業場（worktree。Orca や pj が開く作業場）の中なら、本体の同じ位置のフォルダを使うので、today.md・`data/` はどの作業場から回しても本体に書かれる（`scripts/lib/instance.mjs`）。別の場所から呼ぶときは環境変数 `ASSISTANT_INSTANCE` にインスタンスのフォルダを入れる。
 
-- `collect.mjs`：候補を集めて `data/candidates.json` に書く
+- `collect.mjs`：候補を集めて `data/candidates.json` に書く。Gmail の下書きと、受信トレイ・下書き・予約送信の状態（`gmail.drafts`・`mailState`）も入る
 - `session-start.mjs`：開始時のフックの本体（Apple Notes の取り込みと `collect.mjs`）
 - `evidence.mjs`：前回の today.md の各項目に、その後に起きたことの印を付ける
 - `check-today.mjs`：today.md の各項目が済んでいないか、台帳の参照がずれていないか、書き方（1 action 80文字以内・他人ボールの節なし等。`docs/design.md`「今日の一覧の書き方」）に沿うかを点検する
 - `check-names.mjs`：today.md の人名の漢字が一次ソースにあるかを点検する（`features.checkNames`）
-- `close-items.mjs`：済んだ台帳の行を閉じて退避し、commit・push する
+- `predictions.mjs`：今日の見立ての根拠の入力を出す（`signals`）、見立てを控える（`record`）、翌朝に実績と突き合わせる（`check`）、理由の種類ごとの当たり率を出す（`report`）（`features.forecast`）。`lib/forecast.mjs` が見立ての節の書式の正本、`lib/csv.mjs` が控えの CSV の読み書き
+- `close-items.mjs`：済んだ台帳の行を閉じて退避し、commit・push する。閉じた行を `data/closed.csv` に控える（答え合わせの実績）
 - `linkify-today.mjs`・`dispatch.mjs`：pj リンクと作業の振り分け（`features.pjLinks`）
 - `doc-2w.mjs`：予定表の2週間分を作業用の文書へ転記する。締切のタスクは各日の先頭に入れる
 - `deadline-tasks.mjs`：today.md に載った外部の期日（締切の節と「やること」）を Google Tasks のタスクにする（`deadlineTasks`）
 - `doc-log.mjs`：作業用の文書の前日分を記録用の文書へ移す
-- `doc-done.mjs`：やったことを作業用の文書へ書く（`features.done`）
+- `doc-done.mjs`：やったことを作業用の文書へ書く（`features.done`）。書いた行を `data/done-YYYYMMDD.txt` に控える（答え合わせの実績）
 - `doc-remove.mjs`・`doc-migrate.mjs`：作業用の文書の行を台帳へ移し、文書から消す
 - `notes-to-doc.mjs`・`notes-remove.mjs`：Apple Notes の捕捉用のノートを作業用の文書へ移す（`features.appleNotes`）。Notes の読み書きは `lib/notes.mjs` が小さなアプレットに任せる（5.1）
 - `notice-done.mjs`：勤務先への連絡をチャットや口頭で済ませた日を `attendance-notices.csv` に残す
 - `mail-autopilot.mjs`：受信メールの自動処理。起動されるたびに、受信トレイの印の無い通を古い順に片付けて終わる。既定は試運転（判断だけで、メールに触らず、Chat にも送らない）で、`--live` で本番（`features.mailAutopilot`）。扱いと状態の持ち方は同ファイルの冒頭、部品は `scripts/mail/`（メールの層の Gmail と Outlook、規則の照合、判断、Chat）。返信の下書きと Claude での作業はまだ持たない
+- `open-today.mjs`：today.md を最新にして（fast-forward。追随できなければ止まる）から開く。別の端末が作った today.md を古い clone で開かないため（`docs/daily-and-update.md`「8. 別の端末で開く」）
 - `headless.mjs`：無人の入口。定期実行から init を走らせて全部終わったかを確かめる（`init`）、ロックと今日の進み具合を見る（`status`）、インスタンスと台帳のリポジトリを追随する（`sync`）。`docs/daily-and-update.md`「7. 無人の入口」
 - `auth-google.mjs`：Google の資格情報を取る（3章）
 - `new-instance.mjs`：新しいインスタンスの骨組みを書く（3.3）。これだけはインスタンスの外から、フォルダを引数で渡して呼ぶ
@@ -134,6 +136,8 @@ node ~/.claude/skills/assistant/scripts/auth-google.mjs .google-work.json docume
   - `checkNames`：人名漢字の点検（`check-names.mjs`）
   - `pjLinks`：pj リンクと作業の振り分け（`pjLinks.link`・`pjLinks.open`）
   - `workload`：「やること」に見積を書き、`capacity` に収める点検（`docs/design.md`「業務量」）
+  - `forecast`：「今日の見立て」の節と、答え合わせ（`predictions.mjs`。`docs/design.md`「今日の見立て」「記録と答え合わせ」）
+  - `mailSections`：「受信トレイ」「下書き」の節（`docs/design.md`「受信トレイと下書きの節」）
   - `mailAutopilot`：受信メールの自動処理の本番（`mail-autopilot.mjs --live`）。試運転はこれが無くても回る
 - `appleNotes.title`（既定 `Capture`）：取り込むノートの名前
 - `sessions.command`（`features.sessions` なら必須）：セッション記録を集計する道具を呼ぶコマンド。`ctx`（今の文脈の大きさ。10万トークンを超えたら終了コード 2）、`gaps --date <日付>`（作業ログの無いセッションの依頼の文）、`cost --since <時刻> --label <名前> --log <CSV>`（使った時間とトークン）を受けるもの
@@ -150,6 +154,7 @@ node ~/.claude/skills/assistant/scripts/auth-google.mjs .google-work.json docume
   - `lookaheadDays`（既定 14）：今日から何日先まで見るか
   - 予定の場所の判定に `conflict-rules.json` を使うので、それが無いインスタンスでは警告を出して見ない
 - `holidays`：祝日を読む予定表。`calendarId`（既定 Google の「日本の祝日」）、`credential`（既定 `calendars` の最初の Google の予定表のもの）。いまは `attendanceNotices` だけが使う
+- `todayLayout`：today.md の構成の上限。`forecastMax`（既定 7。「今日の見立て」の着手する見込み・決めておくことそれぞれの上限）、`inboxMax`・`draftsMax`（既定 各10。「受信トレイ」「下書き」の節の項目数の上限。超えた分は末尾に1行で件数だけ書く）。`docs/design.md`「構成」
 - `capacity`：「やること」に載せる量の上限。`dayMinutes`（既定 1080＝18時間。睡眠以外で1日に使える時間）、`days`（既定 2。何日分を載せるか）。`docs/design.md`「業務量」
 - `deadlineTasks`：外部の期日を載せる Google Tasks。`credential`（既定 なし＝使わない。スコープ `https://www.googleapis.com/auth/tasks`）、`list`（既定 `締切`。無ければ作る）。タスクは持ち主にしか見えず、共有・公開した予定表に出ない
 - `meetingBriefs`（既定 空）：会議の資料の要約の置き場の並び。`~/` で始めてよく、フォルダの名前に `*` を含めてよい（例 `~/work/*/meeting-briefs`）。ファイル名が当日の日付（`YYYYMMDD-`）で始まる md を `candidates.json` の `meetingBriefs` に渡し、today.md の「今日の予定」の会議の行からリンクする（`docs/design.md`「出力」）。要約を作るのはエンジンの外の道具

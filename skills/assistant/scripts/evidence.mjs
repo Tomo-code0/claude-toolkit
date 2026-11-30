@@ -26,7 +26,7 @@
 import { readFileSync, writeFileSync, existsSync, statSync } from 'fs';
 import { execFileSync } from 'child_process';
 import { dirname, basename } from 'path';
-import { refsOf, PROJECTS } from './today-refs.mjs';
+import { refsOf, PROJECTS, FORECAST } from './today-refs.mjs';
 import { instance } from './lib/instance.mjs';
 import { accessToken as tokenOf } from './lib/google.mjs';
 import { header, myAddresses, kindOf } from './lib/gmail-kind.mjs';
@@ -57,6 +57,8 @@ const items = [];
 lines.forEach((text) => {
   const h = text.match(/^## (.+)$/);
   if (h) { section = h[1].trim(); return; }
+  // 今日の見立ては朝の予想で、項目ではない（答え合わせは predictions.mjs）
+  if (section.startsWith(FORECAST)) return;
   if (/^(\d+\.|-) /.test(text)) items.push({ section, text });
 });
 

@@ -39,7 +39,7 @@ export const DEFAULTS = {
   gmail: null,
   mailFiles: [],
   ledgers: { roots: ['.'], exclude: [] },
-  features: { appleNotes: false, done: false, sessions: false, checkNames: false, pjLinks: false, workload: false, mailAutopilot: false },
+  features: { appleNotes: false, done: false, sessions: false, checkNames: false, pjLinks: false, workload: false, mailAutopilot: false, forecast: false, mailSections: false },
   appleNotes: { title: 'Capture' },
   sessions: { command: null }, // features.sessions のときのセッション記録の集計の道具（ctx・gaps を持つもの）
   checkNames: { sources: [], wikiEntities: null },
@@ -48,6 +48,8 @@ export const DEFAULTS = {
   holidays: { calendarId: 'ja.japanese#holiday@group.v.calendar.google.com', credential: null }, // credential が無ければ calendars の最初の Google の予定表のもの
   deadlineTasks: { credential: null, list: '締切' }, // 外部の期日を載せる Google Tasks。credential が無ければ使わない
   capacity: { dayMinutes: 1080, days: 2 }, // 「やること」の量の上限＝今日の残りの空き（dayMinutes まで）＋dayMinutes×(days-1)（docs/design.md「業務量」）
+  // today.md の構成（docs/design.md「構成」）。forecastMax＝「今日の見立て」の各群の上限、inboxMax・draftsMax＝「受信トレイ」「下書き」の節の項目数の上限
+  todayLayout: { forecastMax: 7, inboxMax: 10, draftsMax: 10 },
   prepPattern: '講義|講演|レクチャー|発表|セミナー|座長|演者|lecture',
   meetingBriefs: [], // 会議の資料の要約の置き場（`*` を含んでよい）。当日の日付で始まる md を集める（collect.mjs）
   archiveScript: '~/.claude/scripts/archive-action-items.py',

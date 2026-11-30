@@ -22,7 +22,7 @@ import { execFileSync } from 'child_process';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { instance, requireFeature, need, expandHome } from './lib/instance.mjs';
-import { TODO_SECTIONS } from './today-refs.mjs';
+import { TODO_SECTIONS, canonSection } from './today-refs.mjs';
 
 const INST = instance();
 requireFeature('pjLinks', '作業の振り分け');
@@ -63,7 +63,7 @@ if (ITEM) {
   let found = '';
   for (const text of lines) {
     const h = text.match(/^## (.+)$/);
-    if (h) { section = h[1].trim(); continue; }
+    if (h) { section = canonSection(h[1].trim()); continue; }
     if (TODO_SECTIONS.includes(section) && text.startsWith(`${ITEM}. `)) { line = text; found = section; break; }
   }
   if (!line) { console.error(`today.md の「${TODO_SECTIONS.join('」「')}」に ${ITEM} 番が無い`); process.exit(1); }

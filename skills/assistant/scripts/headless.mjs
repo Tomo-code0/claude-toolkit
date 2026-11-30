@@ -47,7 +47,7 @@ const execFileP = promisify(execFile);
 
 // 無人の init に許す道具。エンジンのスクリプトは名前で1つずつ挙げる。mail-autopilot.mjs（メールに触る）・dispatch.mjs
 // （別の作業場を開く）・doc-remove.mjs と doc-migrate.mjs（使い手の承認を取ってから流す）・auth-google.mjs・new-instance.mjs は入れない
-const SCRIPTS = ['collect', 'evidence', 'check-today', 'check-names', 'close-items', 'linkify-today', 'doc-done', 'doc-log', 'deadline-tasks', 'doc-2w'];
+const SCRIPTS = ['collect', 'evidence', 'check-today', 'check-names', 'close-items', 'linkify-today', 'doc-done', 'doc-log', 'deadline-tasks', 'doc-2w', 'predictions'];
 // Gmail の MCP サーバー（設定の headless.gmailMcp）から許す道具。読む・下書きを作るまでで、予約送信とアーカイブは許さない
 const GMAIL_TOOLS = ['search_emails', 'read_email', 'list_drafts', 'create_draft'];
 // Claude Code の組み込みの道具。Agent（旧名 Task）は Sonnet のサブエージェントに使う

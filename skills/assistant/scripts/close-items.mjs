@@ -22,6 +22,7 @@ import { execFileSync } from 'child_process';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { instance, expandHome, PROJECTS } from './lib/instance.mjs';
+import { appendRows } from './lib/csv.mjs';
 
 const ARCHIVE = expandHome(instance().cfg.archiveScript);
 const APPLY = process.argv.includes('--apply');
@@ -103,6 +104,13 @@ for (const [abs, f] of byFile) {
   if (!touched.has(it.repo)) touched.set(it.repo, []);
   const arch = join(dirname(abs), 'action-items-archive.md');
   touched.get(it.repo).push(abs, ...(existsSync(arch) ? [arch] : []));
+}
+
+// 閉じた行の控え。predictions.mjs の答え合わせが「実際にやったこと」として読む（docs/design.md「記録と答え合わせ」）
+{
+  const stamp = new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Tokyo' });
+  appendRows(instance().file('data', 'closed.csv'), ['date', 'time', 'path', 'line', 'match', 'evidence'],
+    [...byFile.values()].flatMap((f) => f.items).map((it) => ({ date: stamp.slice(0, 10), time: stamp.slice(11, 16), path: it.path, line: it.line, match: it.match, evidence: it.evidence })));
 }
 
 // 4. commit・push

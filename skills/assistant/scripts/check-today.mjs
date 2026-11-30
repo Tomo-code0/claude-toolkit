@@ -26,7 +26,8 @@
  * 問題があれば終了コード1を返す。
  */
 import { readFileSync, writeFileSync, existsSync } from 'fs';
-import { refsOf, TODO_SECTIONS, QUICK } from './today-refs.mjs';
+import { refsOf, TODO_SECTIONS, QUICK, INBOX, DRAFTS, FORECAST, canonSection } from './today-refs.mjs';
+import { parseForecast, REASON_KINDS } from './lib/forecast.mjs';
 import { instance, PROJECTS } from './lib/instance.mjs';
 import { accessToken as tokenOf } from './lib/google.mjs';
 import { header, myAddresses, kindOf } from './lib/gmail-kind.mjs';
@@ -42,7 +43,7 @@ let section = '';
 const items = [];
 lines.forEach((text, i) => {
   const h = text.match(/^## (.+)$/);
-  if (h) { section = h[1].trim(); return; }
+  if (h) { section = canonSection(h[1].trim()); return; }
   if (/^(\d+\.|-) /.test(text)) items.push({ section, line: i + 1, text });
 });
 
@@ -54,7 +55,7 @@ const flag = (it, msg) => problems.push(`  ${it.line}行（${it.section}）: ${m
 const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // ファイルのメール（設定の mailFiles。Outlook の画面から書き出したもの）の各通の link も出所に数える。
 // 2026-11-12、005 の init で、当時の design.md「Gmail inbox の節」どおり Outlook の通に link だけを添えた項目が「出所が無い」で止まった
-const SOURCE = new RegExp(`pj:\\/\\/open|‹[^›]+›|action-items\\.md|\`[^\`]+\\.md\`|#all\\/[0-9a-f]+|outlook\\.office(?:365)?\\.com\\/mail\\/|${esc(INST.cfg.workDoc.name)}|top-priority\\.md|\\d{1,2}:\\d{2}`);
+const SOURCE = new RegExp(`pj:\\/\\/open|‹[^›]+›|action-items\\.md|\`[^\`]+\\.md\`|#all\\/[0-9a-f]+|#drafts\\?compose=[0-9a-f]+|outlook\\.office(?:365)?\\.com\\/mail\\/|${esc(INST.cfg.workDoc.name)}|top-priority\\.md|\\d{1,2}:\\d{2}`);
 for (const it of items.filter((x) => TODO_SECTIONS.includes(x.section))) {
   if (!SOURCE.test(it.text)) flag(it, `出所が無い。台帳のパスと行、メールのリンク、${INST.cfg.workDoc.name} のいずれかを添える`);
 }
@@ -66,7 +67,7 @@ const stripLinks = (t) => t.replace(/\[([^\]]*)\]\([^)]*\)/g, '').replace(/https
   let sec = '';
   lines.forEach((text, i) => {
     const h = text.match(/^## (.+)$/);
-    if (h) { sec = h[1].trim(); return; }
+    if (h) { sec = canonSection(h[1].trim()); return; }
     const top = /^(\d+\.|-) /.test(text);
     const sub = /^\s+(-|\d+\.) /.test(text);
     const isAction = (TODO_SECTIONS.includes(sec) && sub) || ((sec === '直近の締切' || sec === '先の締切' || sec === '他人ボール') && (top || sub));
@@ -181,7 +182,7 @@ if (notes.length) console.log(`ℹ 続報・直した参照（中身を読んで
 // 4. これから来る期限が today.md に載っているか。candidates.json は collect.mjs の出力
 try {
   const cand = JSON.parse(readFileSync(INST.file('data', 'candidates.json'), 'utf8'));
-  const seen = new Set(items.flatMap((x) => refsOf(x.text).map((r) => `${r.path}:${r.n}`)));
+  const seen = new Set(items.filter((x) => x.section !== FORECAST).flatMap((x) => refsOf(x.text).map((r) => `${r.path}:${r.n}`)));
   for (const u of (cand.ledgers?.upcoming || []).filter((x) => x.deadline?.kind !== 'self')) {
     if (!seen.has(`${u.path}:${u.line}`)) problems.push(`  期限 ${u.deadline.ymd} の行が today.md に無い: ${u.path} ${u.line}行 ${u.text.replace(/\*\*/g, '').slice(0, 40)}`);
   }
@@ -236,6 +237,147 @@ try {
     }
   }
 } catch (e) { console.log(`ℹ candidates.json を読めず、業務量と意識しておく案件を点検していない: ${e.message}`); }
+
+// 8. 構成（docs/design.md「構成」「受信トレイと下書きの節」「今日の見立て」）
+{
+  const FEAT = INST.cfg.features;
+  const LAY = INST.cfg.todayLayout;
+  const todoItems = items.filter((x) => TODO_SECTIONS.includes(x.section));
+  // 番号は節をまたいで通しで一意（今日の見立ては番号で項目を指す）
+  const nums = new Map();
+  for (const it of todoItems) {
+    const m = it.text.match(/^(\d+)\. /);
+    if (!m) continue;
+    const n = Number(m[1]);
+    if (nums.has(n)) flag(it, `番号 ${n} が ${nums.get(n).line}行と重なる（番号は節をまたいで通しで一意にする）`);
+    else nums.set(n, it);
+  }
+  // 同じ出所（台帳の行・Gmail の通）を2つの項目に書かない。二重表記になり、片方だけが直されてずれる
+  const keyOwner = new Map();
+  for (const it of todoItems) {
+    const keys = new Set([
+      ...refsOf(it.text).map((r) => `${r.path}:${r.n}`),
+      ...[...it.text.matchAll(/#all\/([0-9a-f]{16})/g)].map((m) => `gmail:${m[1]}`),
+    ]);
+    for (const k of keys) {
+      const o = keyOwner.get(k);
+      if (o && o !== it) flag(it, `${o.line}行（${o.section}）と同じ出所（${k.replace(/^gmail:/, 'メール ')}）。1つの項目にまとめる`);
+      else keyOwner.set(k, it);
+    }
+  }
+
+  if (FEAT.mailSections) {
+    for (const [sec, max] of [[INBOX, LAY.inboxMax], [DRAFTS, LAY.draftsMax]]) {
+      const n = todoItems.filter((x) => x.section === sec && /^\d+\. /.test(x.text)).length;
+      if (n > max) problems.push(`  「${sec}」の項目が ${n} 件で上限 ${max} 件を超えている。重要度の低いものを外し、末尾に「ほか N 件・約〇分。受信トレイ（下書き）に残る」と1行で書く`);
+    }
+  }
+  // 節の並び：今日の見立て → 受信トレイ → 下書き → やること → 2分で済むこと
+  const order = [FORECAST, INBOX, DRAFTS, 'やること', QUICK];
+  const present = lines.filter((l) => l.startsWith('## ')).map((l) => canonSection(l.slice(3).trim()));
+  const ranks = present.map((t) => order.indexOf(t)).filter((r) => r !== -1);
+  if (ranks.some((r, i) => i && r < ranks[i - 1])) problems.push(`  節の並びが「${order.join('」→「')}」の順になっていない`);
+  if (FEAT.forecast && present[0] !== FORECAST) problems.push(`  先頭の節が「${FORECAST}」になっていない`);
+
+  // 置き場：下書きがあれば「下書き」、なければ受信トレイに残っていれば「受信トレイ」、どちらでもなければ「やること」「2分で済むこと」
+  if (FEAT.mailSections && GMAIL) {
+    let token = null;
+    try { token = await accessToken(); } catch (e) { problems.push(`  Gmail の認証に失敗したため、受信トレイ・下書きの置き場を点検していない: ${e.message}`); }
+    if (token) {
+      const get = async (path) => {
+        const r = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/${path}`, { headers: { Authorization: `Bearer ${token}` } });
+        return r.ok ? r.json() : null;
+      };
+      const ID = /(?<![0-9a-f])([0-9a-f]{16})(?![0-9a-f])/g;
+      // 項目が自分のリンクで指す通（出所）と、台帳の行が引く通（文脈。同じ件の別の通や下書きが紛れうるので、ここでは注意にとどめる）
+      const ownIds = (it) => [...new Set([...it.text.matchAll(/#(?:all\/|drafts\?compose=)([0-9a-f]{16})/g)].map((m) => m[1]))];
+      const ledgerIds = (it) => {
+        const out = new Set();
+        for (const { path, n } of refsOf(it.text)) {
+          const f = resolve(path);
+          const row = f ? readFileSync(f, 'utf8').split(/\r?\n/)[n - 1] : null;
+          if (row && /^\s*- \[[ !]\]/.test(row)) for (const m of row.matchAll(ID)) out.add(m[1]);
+        }
+        return [...out];
+      };
+      const cache = new Map();
+      const stateOf = (id) => {
+        if (!cache.has(id)) {
+          cache.set(id, (async () => {
+            const msg = await get(`messages/${id}?format=minimal`);
+            if (!msg) return null;
+            const th = await get(`threads/${msg.threadId}?format=minimal`);
+            const lab = msg.labelIds || [];
+            return { inbox: lab.includes('INBOX'), draft: lab.includes('DRAFT') || (th?.messages || []).some((m) => (m.labelIds || []).includes('DRAFT')) };
+          })());
+        }
+        return cache.get(id);
+      };
+      const targets = todoItems.filter((x) => /^\d+\. /.test(x.text)).map((it) => ({ it, own: ownIds(it) }));
+      const hints = [];
+      for (let i = 0; i < targets.length; i += 5) {
+        await Promise.all(targets.slice(i, i + 5).map(async ({ it, own }) => {
+          const st = (await Promise.all(own.map(stateOf))).filter(Boolean);
+          if (!st.length) {
+            // 自分のリンクが無い項目は、台帳の行が引く通を参考に見る
+            if (it.section === DRAFTS || it.section === INBOX) return;
+            const ls = (await Promise.all(ledgerIds(it).map(stateOf))).filter(Boolean);
+            if (ls.some((x) => x.draft)) hints.push(`  ${it.line}行（${it.section}）: 台帳の行が引く通に下書きがある。この項目が下書きを送る件なら「下書き」の節へ移す`);
+            else if (ls.some((x) => x.inbox)) hints.push(`  ${it.line}行（${it.section}）: 台帳の行が引く通が受信トレイに残っている。この項目がそのメールへの対応なら「受信トレイ」の節へ移す`);
+            return;
+          }
+          const draft = st.some((x) => x.draft);
+          const inbox = st.some((x) => x.inbox);
+          if (it.section === DRAFTS && !draft) flag(it, 'Gmail に下書きが無い（送った・捨てた）。済んでいないかを確かめ、残る action だけを「やること」へ置く');
+          else if (it.section === INBOX && draft) flag(it, '下書きがある。「下書き」の節へ移す');
+          else if (it.section === INBOX && !inbox) flag(it, '受信トレイに残っていない（アーカイブ済み）。済んでいないかを確かめ、残る action だけを「やること」へ置く');
+          else if (it.section !== DRAFTS && it.section !== INBOX) {
+            if (draft) flag(it, '下書きがある。「下書き」の節へ移す（「やること」に重ねて書かない）');
+            else if (inbox) flag(it, 'メールが受信トレイに残っている。「受信トレイ」の節へ移す（「やること」に重ねて書かない）');
+          }
+        }));
+      }
+      if (hints.length) notes.push(...hints.slice(0, 8), ...(hints.length > 8 ? [`  ほか ${hints.length - 8} 件`] : []));
+    }
+  }
+
+  // Plan:（使い手が朝に書いた今日の並び）があれば「今日着手する」の節に原文のまま置く（design.md「使い手が付けた今日の順」）
+  try {
+    const plan = JSON.parse(readFileSync(INST.file('data', 'candidates.json'), 'utf8')).kyo?.plan;
+    if (plan?.found) {
+      const at = lines.findIndex((l) => l.startsWith('## ') && l.slice(3).trim().startsWith('今日着手する'));
+      if (at === -1) problems.push(`  作業用の文書に Plan: が ${plan.lines.length} 行あるのに、「今日着手する」の節が無い。使い手の言葉のまま置き、各行に該当する台帳の印かメールのリンクを添える`);
+      else {
+        let end = at + 1;
+        while (end < lines.length && !lines[end].startsWith('## ')) end++;
+        const body = lines.slice(at + 1, end).join('\n');
+        for (const t of plan.lines) if (!body.includes(t.slice(0, 12))) problems.push(`  「今日着手する」に Plan: の行が無い: ${t.slice(0, 30)}`);
+      }
+    }
+  } catch { /* candidates.json が無ければ見ない */ }
+
+  // 今日の見立て：件数・理由の種類・項目への参照・記録の有無
+  if (FEAT.forecast) {
+    const fc = parseForecast(lines);
+    if (!fc.found) problems.push(`  「${FORECAST}」の節が無い（design.md「今日の見立て」。init が作る）`);
+    else {
+      const at = (x) => ({ line: x.line, section: FORECAST });
+      for (const group of ['start', 'decide']) {
+        const g = fc.items.filter((x) => x.group === group);
+        if (g.length > LAY.forecastMax) problems.push(`  「${FORECAST}」の${group === 'start' ? '着手する見込み' : '決めておくこと'}が ${g.length} 件で上限 ${LAY.forecastMax} 件を超えている`);
+      }
+      if (!fc.items.some((x) => x.group === 'start')) problems.push(`  「${FORECAST}」に着手する見込みの項目が無い`);
+      for (const x of fc.items) {
+        if (!x.kind) flag(at(x), '理由［種類］： が無い。種類は ' + REASON_KINDS.join('・'));
+        else if (!REASON_KINDS.includes(x.kind)) flag(at(x), `理由の種類「${x.kind}」は決まりに無い。${REASON_KINDS.join('・')} のどれか`);
+        for (const n of x.nums) if (!nums.has(n)) flag(at(x), `（No.${n}）に当たる項目が今日の一覧に無い`);
+        if (!x.nums.length && !refsOf(x.text).length && !/#all\//.test(x.text)) flag(at(x), '項目への参照（No.N）が無い。答え合わせで実績と突き合わせられない');
+      }
+      const ymd = (lines[0] || '').match(/\d{4}-\d{2}-\d{2}/)?.[0];
+      if (ymd && !existsSync(INST.file('predictions', `${ymd}.md`))) problems.push(`  predictions/${ymd}.md が無い。predictions.mjs record で見立てを控える（朝の時点の見立てを答え合わせに残すため）`);
+    }
+  }
+}
 if (!problems.length) { console.log(`✅ ${items.length} 行を点検した。台帳の参照・メールのスレッド・出所に問題なし`); process.exit(0); }
 console.log(`⚠ 済んでいないかを確かめる必要がある項目:\n${problems.join('\n')}`);
 process.exit(1);

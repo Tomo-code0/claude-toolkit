@@ -13,10 +13,15 @@ import { PROJECTS } from './lib/instance.mjs';
 
 export { PROJECTS };
 
-// 「やること」と、その直後に置く「2分で済むこと」（../docs/design.md「今日の順の付け方」）。番号は「やること」から通しで振るので、
-// 項目を数える・番号で引く処理は両方の節を同じに扱う
+// 項目を番号で並べる4つの節（../docs/design.md「構成」）。番号は節をまたいで通しで振る。受信トレイと下書きは、Gmail の通を出所に持つ項目を
+// 「やること」に重ねずに置く節で、見積・出所・参照の点検は4節に同じに当てる。節の見出しは「受信トレイに残っているもの」のように
+// 後ろへ言葉を足してよく、先頭が合えばその節とみなす（canonSection）
 export const QUICK = '2分で済むこと';
-export const TODO_SECTIONS = ['やること', QUICK];
+export const INBOX = '受信トレイ';
+export const DRAFTS = '下書き';
+export const FORECAST = '今日の見立て';
+export const TODO_SECTIONS = [INBOX, DRAFTS, 'やること', QUICK];
+export const canonSection = (title) => (title.startsWith(INBOX) ? INBOX : title.startsWith(DRAFTS) ? DRAFTS : title.startsWith(FORECAST) ? FORECAST : title);
 
 const expand = (list) => list.split(/[・、,]/).flatMap((part) => {
   const [a, b] = part.trim().split(/[〜-]/).map(Number);

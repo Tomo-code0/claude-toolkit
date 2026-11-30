@@ -16,6 +16,7 @@
  *   7. Gmail の inbox（`in:inbox`。件名・差出人・snippet・リンク）
  *   8. Gmail の直近7日の送信済みと予約送信（1件ずつの完了確認の材料。docs/design.md）
  *   9. ファイルのメール（設定の mailFiles。lib/mail-files.mjs）の受信トレイと送信済み
+ *  12. Gmail の下書き（宛先のあるもの。drafts）と、受信トレイ・下書き・予約送信の threadId ごと・台帳の行ごとの状態（mailState。docs/design.md「受信トレイと下書きの節」）
  *  11. 台帳の未処理行が引く Gmail の ID のうち、受信トレイに残っていて使い手宛に届いて、その後同じスレッドで使い手が送っていないもの
  *      （ledgers.ballReturned。docs/design.md「1件ずつの完了確認」）
  *  10. 勤務先への連絡（設定の attendanceNotices。判定の正本は notices.mjs）：決まった曜日に勤務先へ行けない日と、
@@ -367,6 +368,8 @@ async function fetchGmailList(q, maxResults, label) {
       date: headers.Date || null,
       snippet: data.snippet || '',
       link: `https://mail.google.com/mail/?authuser=${GMAIL_ACCOUNT}#all/${id}`,
+      // 予約送信は SENT が付かず、日時が送る予定の時刻（lib/gmail-kind.mjs）。送る前のものだけ印を付ける
+      ...(!(data.labelIds || []).includes('SENT') && Number(data.internalDate) > Date.now() - 60_000 ? { scheduled: true } : {}),
     };
   });
   return {
@@ -388,6 +391,107 @@ function fetchGmailSent(today) {
   // 自前の仕組みが自分宛に送る通知（異常・まとめ・アラート）は人の送信ではないので除く。件名は設定の gmail.sentExcludeSubjects
   const auto = (CFG.gmail?.sentExcludeSubjects || []).map((t) => `-subject:"${t}"`).join(' ');
   return fetchGmailList(`(in:sent OR in:scheduled) after:${since}${auto ? ` ${auto}` : ''}`, SENT_MAX, '送信済み');
+}
+
+// ── 下書き ───────────────────────────────────────────────
+// 宛先のある下書きだけを出す（宛先なしは書きかけのメモで、返す・送る対象ではない。件数だけ noRecipient に数える）。
+// today.md の「下書き」の節の材料（docs/design.md「受信トレイと下書きの節」）。threadId で受信・予約送信と突き合わせる
+async function fetchGmailDrafts() {
+  if (NO_GMAIL) return { found: false, items: [], noRecipient: 0 };
+  let token;
+  try {
+    token = await accessToken(GMAIL_CRED_PATH);
+  } catch (e) {
+    warn(`下書きの取得で Gmail の認証に失敗: ${String(e.message).slice(0, 120)}`);
+    return { found: false, items: [], noRecipient: 0 };
+  }
+  const drafts = [];
+  let pageToken = '';
+  for (let page = 0; page < 5; page++) {
+    const url = new URL('https://gmail.googleapis.com/gmail/v1/users/me/drafts');
+    url.searchParams.set('maxResults', '100');
+    if (pageToken) url.searchParams.set('pageToken', pageToken);
+    const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+    const data = await res.json();
+    if (!res.ok) { warn(`Gmail 下書きの取得に失敗: ${JSON.stringify(data).slice(0, 200)}`); return { found: false, items: [], noRecipient: 0 }; }
+    drafts.push(...(data.drafts || []));
+    pageToken = data.nextPageToken || '';
+    if (!pageToken) break;
+  }
+  const rows = await mapLimit(drafts, 5, async (d) => {
+    const url = new URL(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${d.message.id}`);
+    url.searchParams.set('format', 'metadata');
+    for (const h of ['Subject', 'To', 'Cc']) url.searchParams.append('metadataHeaders', h);
+    const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const headers = Object.fromEntries((data.payload?.headers || []).map((h) => [h.name, h.value]));
+    const ms = Number(data.internalDate);
+    return {
+      draftId: d.id, id: d.message.id, threadId: data.threadId,
+      to: headers.To || null, cc: headers.Cc || null, subject: headers.Subject || '(件名なし)',
+      date: new Date(ms).toISOString(), ageDays: Math.floor((Date.now() - ms) / 86_400_000),
+      link: `https://mail.google.com/mail/?authuser=${GMAIL_ACCOUNT}#drafts?compose=${d.message.id}`,
+    };
+  });
+  const ok = rows.filter(Boolean);
+  return { found: true, total: drafts.length, noRecipient: ok.filter((r) => !r.to).length, items: ok.filter((r) => r.to).sort((a, b) => b.date.localeCompare(a.date)) };
+}
+
+// 台帳の未処理行が引く Gmail の通ごとに、受信トレイに残っているか（INBOX）と threadId を引く。fetchBallReturned と同じ通を引くので、取得は共有する
+const GMAIL_ID_RE = /(?<![0-9a-f])([0-9a-f]{16})(?![0-9a-f])/g;
+const META_QS = 'format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Subject';
+const metaCache = new Map();
+function ledgerMsgMeta(token, id) {
+  if (!metaCache.has(id)) {
+    metaCache.set(id, fetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${id}?${META_QS}`, { headers: { Authorization: `Bearer ${token}` } })
+      .then((r) => (r.ok ? r.json() : null)).catch(() => null));
+  }
+  return metaCache.get(id);
+}
+function ledgerGmailRows(paths) {
+  const rowsById = new Map();
+  for (const p of paths) {
+    readLines(p).forEach((raw, i) => {
+      if (!/^\s*- \[[ !]\]\s+/.test(raw)) return;
+      for (const id of new Set([...raw.matchAll(GMAIL_ID_RE)].map((m) => m[1]))) {
+        if (!rowsById.has(id)) rowsById.set(id, []);
+        rowsById.get(id).push({ path: relPath(PROJECTS, p), line: i + 1, text: raw.replace(/^\s*- \[[ !]\]\s+/, '').trim() });
+      }
+    });
+  }
+  return rowsById;
+}
+async function fetchLedgerGmail(paths) {
+  if (NO_GMAIL) return [];
+  const rowsById = ledgerGmailRows(paths);
+  if (!rowsById.size) return [];
+  let token;
+  try { token = await accessToken(GMAIL_CRED_PATH); } catch { return []; }
+  const metas = await mapLimit([...rowsById.keys()], 5, async (id) => {
+    const m = await ledgerMsgMeta(token, id);
+    return m ? { id, threadId: m.threadId, inbox: (m.labelIds || []).includes('INBOX'), draft: (m.labelIds || []).includes('DRAFT') } : null;
+  });
+  return metas.filter(Boolean).flatMap((m) => rowsById.get(m.id).map((r) => ({ ...r, ...m })));
+}
+
+/**
+ * 受信トレイ・下書き・予約送信の状態を、threadId ごとと台帳の行ごとにまとめる。today.md の項目を「受信トレイ」「下書き」「やること」の
+ * どの節に置くか、予約送信で済んでいないかを生成側が判定するための材料（docs/design.md「受信トレイと下書きの節」）。
+ * 受信トレイは上位50件だけなので、ここに無い通は「受信トレイに無い」と決めず、check-today.mjs が通ごとに引き直す
+ */
+function buildMailState(inbox, drafts, sent, ledgerRows) {
+  const threads = {};
+  const at = (t) => (threads[t] ||= { inbox: [], drafts: [], scheduled: [] });
+  for (const m of inbox.messages || []) at(m.threadId).inbox.push(m.id);
+  for (const d of drafts.items || []) at(d.threadId).drafts.push({ draftId: d.draftId, id: d.id });
+  for (const m of sent.messages || []) if (m.scheduled) at(m.threadId).scheduled.push(m.id);
+  const rows = ledgerRows.map((r) => {
+    const t = threads[r.threadId] || { inbox: [], drafts: [], scheduled: [] };
+    return { path: r.path, line: r.line, id: r.id, threadId: r.threadId,
+      inbox: r.inbox || t.inbox.length > 0, draftIds: t.drafts.map((d) => d.draftId), scheduledIds: t.scheduled };
+  });
+  return { threads, ledgerRows: rows };
 }
 
 // ── 台帳 ───────────────────────────────────────────────
@@ -650,19 +754,9 @@ async function checkReplies(waiting) {
 // 参照されているかを点検する。2026-11-08、期限の無い台帳の行が引く受信（返事が要る）が、inbox の節からは「台帳に
 // 行がある」として外され、「やること」には期限が無いので上がらず、2週間 today.md から抜けていた。
 // 鮮度で除外した台帳も対象にする（止まっている台帳ほど見落とすため）。
-const GMAIL_ID_RE = /(?<![0-9a-f])([0-9a-f]{16})(?![0-9a-f])/g;
 async function fetchBallReturned(paths) {
   if (NO_GMAIL) return { checked: false, items: [] };
-  const rowsById = new Map();
-  for (const p of paths) {
-    readLines(p).forEach((raw, i) => {
-      if (!/^\s*- \[[ !]\]\s+/.test(raw)) return;
-      for (const id of new Set([...raw.matchAll(GMAIL_ID_RE)].map((m) => m[1]))) {
-        if (!rowsById.has(id)) rowsById.set(id, []);
-        rowsById.get(id).push({ path: relPath(PROJECTS, p), line: i + 1, text: raw.replace(/^\s*- \[[ !]\]\s+/, '').trim() });
-      }
-    });
-  }
+  const rowsById = ledgerGmailRows(paths);
   if (!rowsById.size) return { checked: true, ids: 0, items: [] };
   let token;
   try {
@@ -676,9 +770,8 @@ async function fetchBallReturned(paths) {
     return r.ok ? r.json() : null;
   };
   const myAddrs = await myAddresses(get);
-  const META = 'format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Subject';
   const found = await mapLimit([...rowsById.keys()], 5, async (id) => {
-    const msg = await get(`messages/${id}?${META}`);
+    const msg = await ledgerMsgMeta(token, id);
     if (!msg || kindOf(msg, myAddrs) !== '届いた') return null;
     // アーカイブした通は済んだものとして扱う（使い手が外したなら返事が要らないか対応済み、対話のセッションが外したなら
     // 反応は済んでいる。2026-11-08 決定）。受信トレイに残っている通だけを見る
@@ -1064,6 +1157,30 @@ const paras = paragraphsOf(doc);
 const capture = captureZone(paras);
 const recent = recentZone(paras, today);
 const notes = fetchNotes();
+
+/**
+ * 作業用の文書の当日の欄にある `Plan:` ブロック（使い手が朝に書く、今日やることのざっくりした並び。docs/design.md「使い手が付けた今日の順」）。
+ * `Plan:` で始まる行から、同じかたまりの終わり（空行）か `Done@` の行の手前までを、使い手の言葉のまま返す。最新の中身を
+ * data/plan-YYYYMMDD.txt に控える（翌朝は記録用の文書へ移るので、答え合わせは控えを読む。--stdout では書かない）
+ */
+function collectPlan() {
+  const b = recent.blocks.find((x) => x.date === today && x.lines.some((l) => /^Plan[:：]/.test(l.text)));
+  if (!b) return { found: false, lines: [] };
+  const at = b.lines.findIndex((l) => /^Plan[:：]/.test(l.text));
+  const lines = [];
+  const head = b.lines[at].text.replace(/^Plan[:：]\s*/, '').trim();
+  if (head) lines.push(head);
+  for (const l of b.lines.slice(at + 1)) {
+    if (/^Done@/.test(l.text)) break;
+    if (l.text.trim()) lines.push(l.text.trim());
+  }
+  if (!STDOUT && lines.length) {
+    const path = INST.file('data', `plan-${today.replace(/-/g, '')}.txt`);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, `${lines.join('\n')}\n`);
+  }
+  return { found: lines.length > 0, date: today, lines };
+}
 const { ledgers, overdue, dueSoon, aims, staleSkipped, staleList, scanned } = collectLedgers(today);
 const topPriority = collectTopPriority();
 const keepInMind = collectKeepInMind(today);
@@ -1101,7 +1218,7 @@ function collectMeetingBriefs(ymd) {
   return out;
 }
 
-const [dayEvents, upcomingRaw, conflicts, gmail, sent, waiting, attendanceNotices, ballReturned] = await Promise.all([
+const [dayEvents, upcomingRaw, conflicts, gmail, sent, waiting, attendanceNotices, ballReturned, drafts, ledgerGmail] = await Promise.all([
   fromCalendars(today),
   fromCalendars(addDays(today, 1), UPCOMING_DAYS),
   fetchConflicts(today),
@@ -1110,6 +1227,8 @@ const [dayEvents, upcomingRaw, conflicts, gmail, sent, waiting, attendanceNotice
   checkReplies(collectWaiting(PROJECTS, LEDGER_PATHS)),
   fetchAttendanceNotices(today),
   fetchBallReturned(LEDGER_PATHS),
+  fetchGmailDrafts(),
+  fetchLedgerGmail(LEDGER_PATHS),
 ]);
 const reminders = await buildReminders(waiting, sent, today);
 const mailFiles = CFG.mailFiles.map((m) => { const w = []; const r = readMailFile(m, w); w.forEach((x) => warn(x)); return r; });
@@ -1167,12 +1286,15 @@ const result = {
       sinkFound: recent.sinkFound,
       blocks: recent.blocks,
     },
+    plan: collectPlan(),
   },
   notes,
   topPriority,
   keepInMind,
   ledgers: { thresholdDays: LEDGER_DAYS, scanned, staleSkipped, stale: staleList, active: ledgers.length, overdue, upcoming: dueSoon, aims, ballReturned: ballReturned.items, files: ledgers },
   gmail,
+  drafts,
+  mailState: buildMailState(gmail, drafts, sent, ledgerGmail),
   sent: { days: SENT_DAYS, ...sent },
   mailFiles,
   waiting,
@@ -1206,6 +1328,7 @@ if (STDOUT) {
   console.log(`   ${vpad(DOC, 12)}: 捕捉 ${capture.blocks.length} ブロック / 直近 ${recent.blocks.length} ブロック（計 ${kyoBlocks}）`);
   console.log(`   ${vpad(`${DOC} 起点`, 12)}: ${recent.dateHeading}${recent.isToday ? '' : '（当日の見出しが無いため直近へフォールバック）'} / 当日分 ${todayBlocks} ブロック`);
   if (CFG.features.appleNotes) console.log(`   Apple Notes : ${notes.found ? `${notes.lines.length} 行` : '未設置'}`);
+  console.log(`   Plan        : ${result.kyo.plan.found ? `${result.kyo.plan.lines.length} 行（使い手が朝に書いた今日の並び。今日着手する節に原文のまま置く）` : 'なし'}`);
   console.log(`   最優先課題  : ${topPriority.found ? `${topPriority.sections.length} 節` : '未読み取り'}`);
   console.log(`   業務量の上限: 約 ${Math.round(capacity.assignableMinutes / 6) / 10} 時間（${capacity.days} 日分。今日の残りの空き ${capacity.freeMinutes} 分＋1日 ${capacity.dayMinutes} 分×${capacity.days - 1}。今日の連続最大 ${capacity.longestMinutes} 分）。「やること」の見積の合計をこれに収める`);
   console.log(`   意識する案件: ${keepInMind.found ? `${keepInMind.items.length} 件（次の一手が無い ${keepInMind.items.filter((k) => k.ledgers.every((l) => !l.next)).length}・${KEEP_IDLE_DAYS}日以上止まっている ${keepInMind.items.filter((k) => k.ledgers.every((l) => l.idle)).length}）。「やること」の直下の節に優先順で出す` : 'なし'}`);
@@ -1215,6 +1338,7 @@ if (STDOUT) {
   console.log(`   返していない受信: ${ballReturned.checked ? `台帳の行 ${ballReturned.items.length} 件（台帳が引く Gmail の ID ${ballReturned.ids} 件のうち）。ledgers.ballReturned を today.md のどこかに載せる` : '未照会'}`);
   console.log(`   目安        : ${aims.length} 件（自分で決めた日付。期限として扱わず、ledgers.aims を優先順位の材料にだけ使う）`);
   console.log(`   Gmail inbox : ${gmail.found ? `${gmail.messages.length} 件（概算 ${gmail.resultSizeEstimate ?? '不明'}）` : '未取得'}`);
+  console.log(`   下書き      : ${drafts.found ? `宛先のある ${drafts.items.length} 件（宛先なし ${drafts.noRecipient} 件は除く）。mailState の threadId で受信トレイ・予約送信と突き合わせ、「受信トレイ」「下書き」の節を分ける` : '未取得'}`);
   console.log(`   送信済み    : ${sent.found ? `直近 ${SENT_DAYS} 日 ${sent.messages.length} 件${sent.messages.length >= SENT_MAX ? '（上限で切れている）' : ''}（予約送信を含む）。today.md の各項目を1件ずつ照らす` : '未取得'}`);
   for (const m of mailFiles) console.log(`   ${vpad(`${m.label} 受信`, 12)}: ${m.found ? `${m.inbox.messages.length} 通（受信トレイ ${m.inbox.total ?? '不明'} 通、未読 ${m.inbox.messages.filter((x) => x.unread).length}）/ 送信済み 直近 ${m.sent.days} 日 ${m.sent.messages.length} 通。mailFiles を Gmail と同じく照らす` : '未取得'}`);
   if (reminders.length) console.log(`   督促が要る  : ${reminders.length} 件（返事待ちが ${REMIND_DAYS} 日を超えた。docs/design.md「督促の扱い」。下書き済み ${reminders.filter((r) => r.draftIds.length).length} 件）`);

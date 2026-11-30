@@ -31,7 +31,7 @@
  */
 import { readFileSync, existsSync } from 'fs';
 import { instance } from './lib/instance.mjs';
-import { refsOf, TODO_SECTIONS } from './today-refs.mjs';
+import { refsOf, TODO_SECTIONS, canonSection } from './today-refs.mjs';
 import { tasksToken, findList, listTasks, insertTask, completeTask, reopenTask, dueOf, keyOf, KEY_PREFIX } from './lib/tasks.mjs';
 import { markStep } from './lib/steps.mjs';
 
@@ -92,7 +92,7 @@ const refPaths = new Set(); // today.md のどこかが指している台帳
 let section = '';
 for (const line of text.split('\n')) {
   const h = line.match(/^## (.+)$/);
-  if (h) { section = h[1].trim(); continue; }
+  if (h) { section = canonSection(h[1].trim()); continue; }
   const refs = refsOf(line);
   for (const r of refs) {
     refPaths.add(r.path);

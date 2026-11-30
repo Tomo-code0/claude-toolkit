@@ -10,8 +10,9 @@
  * 既にブロックがあればその位置のまま差し替える——使い手がブロックを動かすため、
  * 見出しからの位置では捕捉できない。
  */
-import { readFileSync } from 'fs';
-import { requireFeature, need } from './lib/instance.mjs';
+import { readFileSync, writeFileSync, mkdirSync } from 'fs';
+import { dirname } from 'path';
+import { requireFeature, need, instance } from './lib/instance.mjs';
 import { accessToken as tokenOf, getDoc, batchUpdate } from './lib/google.mjs';
 import { formatDateHeading, ymdOfDateHeading } from './lib/date-heading.mjs';
 
@@ -117,4 +118,10 @@ console.log(text);
 if (!APPLY) { console.log('dry-run。--apply で実行します。'); process.exit(0); }
 
 await batchUpdate(DOC_ID, token, reqs);
+// 書いた行の控え。作業用の文書は翌朝に記録用の文書へ移るので、predictions.mjs の答え合わせは控えを読む（docs/design.md「記録と答え合わせ」）
+{
+  const path = instance().file('data', `done-${HEADING_YMD.replace(/-/g, '')}.txt`);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, `${LINES.join('\n')}\n`);
+}
 console.log(`✅ ${mi !== -1 ? '差し替えました' : '挿入しました'}`);

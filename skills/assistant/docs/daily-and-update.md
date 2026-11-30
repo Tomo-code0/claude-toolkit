@@ -1,7 +1,7 @@
 # 朝の一式と日中の更新
 
 作成日：2026-10-18
-改訂日：2026-11-29
+改訂日：2026-11-30
 
 ## 1. 呼び方と前提
 
@@ -74,27 +74,31 @@ init では、載せる候補のすべて（印に関わらず）を、プロジ
 
 順番に意味がある。
 
+- 見立ての答え合わせは、今日の見立てを控える前に済ませる（前日の控えを今日の控えと取り違えない）
 - Done を作業用の文書に書いてから記録用の文書へ移すので、Done も記録用の文書に残る
 - today.md を作ってから作業用の文書の前日分を消すので、前日の欄に書かれた項目を拾い落とさない
 
 1. `node <エンジン>/scripts/headless.mjs status` を流す。終了コード 3 なら無人の init が走っているので、そう伝えて止まる（7.2）。続けて文脈の大きさを測り（2.2）、時刻を控える（3）
-   - status が「今日の today.md は作ってある。前の回の続き」と出したら、2・3 を飛ばして 4 へ進む。無人の入口から走らせ、origin に今日の today.md があるときだけ出る。前の回が today.md を push した後に止まった日で、作り直すと台帳を閉じる・督促の下書きを作るといった作業が同じ日に2回になる（7.1）
-2. 設定の `features.done` が true なら、前日のやったことを Sonnet のサブエージェントに作業用の文書へ書かせる。決まりは `design.md`「やったことの記録」
+   - status が「今日の today.md は作ってある。前の回の続き」と出したら、2〜4 を飛ばして 5 へ進む。無人の入口から走らせ、origin に今日の today.md があるときだけ出る。前の回が today.md を push した後に止まった日で、作り直すと台帳を閉じる・督促の下書きを作るといった作業が同じ日に2回になる（7.1）
+2. 設定の `features.forecast` が true なら、前日までの見立ての答え合わせを書く：`node <エンジン>/scripts/predictions.mjs check`。`collect.mjs` の後（送信済みを読むため）で、今日の today.md を作る前。月の最初の init では続けて `predictions.mjs report --month <前月>` を流し、`overview.md`「見立ての重み」を書き直す（`design.md`「記録と答え合わせ」）
+3. 設定の `features.done` が true なら、前日のやったことを Sonnet のサブエージェントに作業用の文書へ書かせる。決まりは `design.md`「やったことの記録」
    - 分ける理由：材料（コミット・作業ログ・セッション記録）を読む量が多く、まとめ方の判断は軽い。本体の文脈に入れない（2.1）
    - 渡すもの：前日の日付と見出し（書式は `../scripts/lib/date-heading.mjs`）、`design.md`「やったことの記録」の場所、`<sessions>`（`features.sessions` のとき）
    - サブエージェントが行うこと：主な材料は git のコミットと作業ログで、作業ログの無いセッションと使った機だけを `<sessions> gaps --date <前日>` で拾う（jsonl を直に読まない）。`doc-done.mjs --heading "<前日の見出し>"` の dry-run を見てから `--apply` し、書いた行をそのまま返す
    - 本体は返った行を報告に使う
-3. today.md を作る
+4. today.md を作る
    - 材料：`evidence.mjs`（2.3）と `data/candidates.json`。セッションの途中なら先に `collect.mjs` を流し直す
    - すべての候補を Sonnet のサブエージェントで確かめる（2.4）。確かめ方は `design.md`「1件ずつの完了確認」「期限の扱い」。インスタンスの `overview.md` にある使い手固有の決まりも当てる
    - 済んだ行は `close-items.mjs --apply` で閉じる
    - 「やること」は `candidates.json` の `capacity` に収まる量だけにし、各項目に見積を書く（`design.md`「業務量」）。2分で済む項目は直後の節「2分で済むこと」に通し番号で置く（`design.md`「今日の順の付け方」）。インスタンスに `keep-in-mind.md` があれば、その直下に「意識しておく案件」を優先順で置く（`design.md`「意識しておく案件」）
    - `attendanceNotices` に連絡が済んでいない日があれば「やること」に出す（`design.md`「勤務先への連絡」）
-   - 書き方は `design.md`「出力」の印 → linkify（`features.pjLinks`）→ 点検（`check-today.mjs`、`features.checkNames` なら `check-names.mjs` も）
+   - 節の順と置き場は `design.md`「構成」。`features.mailSections` なら、Gmail の通を出所に持つ項目を「受信トレイ」「下書き」へ分け、受信トレイの通への返信がもう予約送信になっている件は先に外す（`design.md`「受信トレイと下書きの節」）
+   - `features.forecast` なら、書く前に `predictions.mjs signals` で根拠の入力を出し、先頭に「今日の見立て」を書く（`design.md`「今日の見立て」）
+   - 書き方は `design.md`「出力」の印 → `predictions.mjs record`（`features.forecast`。見立ての控え）→ linkify（`features.pjLinks`）→ 点検（`check-today.mjs`、`features.checkNames` なら `check-names.mjs` も）
    - 通ったら、today.md を git に入れるインスタンスでは today.md だけを commit・push する
-4. 作業用の文書の前日分を記録用の文書へ移す（5）
-5. 締切をタスクに載せ（`deadline-tasks.mjs --apply`。`deadlineTasks.credential` があるとき）、2w 予定を更新する（`doc-2w.mjs --apply`）。順はこのとおりで、2w は載せたタスクを各日の先頭に入れる
-6. 時間とトークンを出し（3）、today.md を開いて報告する（Mac は `open today.md`。無人の入口から走らせたときは開かない。7.3）
+5. 作業用の文書の前日分を記録用の文書へ移す（5）
+6. 締切をタスクに載せ（`deadline-tasks.mjs --apply`。`deadlineTasks.credential` があるとき）、2w 予定を更新する（`doc-2w.mjs --apply`）。順はこのとおりで、2w は載せたタスクを各日の先頭に入れる
+7. 時間とトークンを出し（3）、today.md を開いて報告する（Mac は `open today.md`。無人の入口から走らせたときは開かない。7.3）
    - 報告に書くもの：閉じた台帳の行と根拠、記録用の文書へ移した日と行数、足した・完了にした締切のタスク、2w に足した行数、点検の結果、止まった手順の理由
    - today.md の中身は繰り返さない
 
@@ -128,8 +132,10 @@ init では、載せる候補のすべて（印に関わらず）を、プロジ
    - 済んだ項目を外し、ボールが戻ってきた件を「やること」へ上げ、新しいものを足す。書き方は `design.md`「今日の一覧の書き方」（箇条書き・1 action 80文字以内・受け身の案件は載せず、他人ボールは督促が action になるものだけ）
    - 残り時間に合わせて「今日の予定」と並びを考え直す
    - 使い手が手で足した節はそのまま残す
+   - `candidates.json` の `kyo.plan` に行があれば、「今日の見立て」の直下に「今日着手する」の節を作り（あれば直す）、`Plan:` の行を原文のまま並べて、当たる台帳の行・メールの印かリンクを行末に添える（`design.md`「使い手が付けた今日の順」）
+   - 「今日の見立て」の本文は変えない。番号が動いたら `（No.N）` だけ今の番号へ付け替える（`design.md`「今日の見立て」）
    - 行番号が動くので、書く前に `data/today-refs.json` の当日の控えを空にする
-   - そのあとは init の 3 と同じ書き方・点検・commit・push
+   - そのあとは init の 4 と同じ書き方・点検・commit・push（`predictions.mjs record` は流さない。控えは朝のまま）
 6. 時間とトークンを出し（3）、today.md を開いて報告する
    - 報告に書くのは変わったところだけ：外した項目と根拠、上げた項目、閉じた・直した台帳の行、触らなかった台帳
 
@@ -157,7 +163,7 @@ init では、載せる候補のすべて（印に関わらず）を、プロジ
 入口は claude に環境変数 `ASSISTANT_HEADLESS` を付け、依頼文に無人であることを書く。
 
 - 4 の 1：origin に今日の today.md があれば、作り直さず後半へ進む（status が示す）
-- 4 の 6：today.md を開かない。無人の端末の画面に開いても誰も見ず、開いた窓が毎朝たまる
+- 4 の 7：today.md を開かない。無人の端末の画面に開いても誰も見ず、開いた窓が毎朝たまる
 - 2.2 の文脈の大きさの確かめと、3 の時間とトークンの記録は行わない。いつも新しいセッションで、記録を残さない（`--no-session-persistence`）ので測れない。入口が claude の所要時間とターン数を自分のログに書く
 - 人に問いかけて待たない。使い手の承認が要る操作（作業用の文書から台帳への移送など）と、相手に届く操作はせず、報告に書く
 - Apple Notes の取り込みは、入口が claude を起動する前に済ませ、開始時のフックでは流さない（collect は流れる）。冷えた Notes の最初の検索は1分を超えることがあり、フックの打ち切りに収まらないため。取り込みに失敗しても init は続け、完了の確かめで落とす。Notes から消すのは、作業用の文書へ写して読み戻しで確かめた行だけ（`../scripts/notes-to-doc.mjs` の冒頭）
@@ -177,3 +183,11 @@ init では、載せる候補のすべて（印に関わらず）を、プロジ
 
 - 試すときは `--dry-run`。claude を呼ばず、ロック・同期（fetch は行う）・完了の判定・組み立てたコマンドを表示する
 - claude のログインを OS の資格情報の保管庫から読む端末（Mac）では、SSH のセッションから走らせると未ログインになる。GUI のセッション（launchd の LaunchAgent など）で走らせる
+
+## 8. 別の端末で開く
+
+today.md は、無人の入口を走らせる端末（init）か、update を言った端末が書いて push する。ほかの端末の clone は pull するまで古い。開くときは `node <エンジン>/scripts/open-today.mjs` を使う（2026-11-30 決定）。別の写しは作らない。
+
+- インスタンスを fetch し、遅れていれば fast-forward で追随してから開く。手元の today.md に未コミットの変更があるとき、手元に未 push の commit があるとき、fast-forward できないときは、理由を出して止まり、古いものを開かない
+- today.md の日付が今日でなければ、今日の分がまだ origin に無い（init が未完了、または update 前）ことを知らせる
+- 台帳のリポジトリは追随しない（`headless.mjs sync` と `close-items.mjs` の仕事）
