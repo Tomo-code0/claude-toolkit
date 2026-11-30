@@ -79,9 +79,21 @@ const H = CFG.headless;
 
 // ── git ─────────────────────────────────────────────────
 const GIT_ENV = { ...process.env, GIT_TERMINAL_PROMPT: '0' }; // 資格情報を問う画面で無人の処理が止まらないように
-const git = (cwd, ...args) => {
+const gitRaw = (cwd, ...args) => {
   const r = spawnSync('git', args, { cwd, encoding: 'utf8', env: GIT_ENV });
-  return r.status === 0 ? r.stdout.trim() : null;
+  return r.status === 0 ? r.stdout : null;
+};
+const git = (cwd, ...args) => gitRaw(cwd, ...args)?.trim() ?? null;
+// パスの一覧は -z で読む。trim() は porcelain の1行目の先頭の空白（' M path'）を消して桁をずらし、引用符は日本語のパスを "\346..." に変えるため
+const gitPathsZ = (cwd, ...args) => (gitRaw(cwd, ...args, '-z') || '').split('\0').filter(Boolean);
+const dirtyPaths = (top) => {
+  const recs = gitPathsZ(top, 'status', '--porcelain', '--untracked-files=no');
+  const out = [];
+  for (let i = 0; i < recs.length; i++) {
+    out.push(recs[i].slice(3));
+    if (/[RC]/.test(recs[i].slice(0, 2))) out.push(recs[++i]); // 改名・複写は元のパスが次の項目に続く
+  }
+  return out;
 };
 const topCache = new Map();
 const gitTop = (dir) => {
@@ -202,14 +214,14 @@ async function syncRepos({ apply }) {
     if (fetched[k]) return stop(`fetch に失敗（${fetched[k]}）`);
     const behind = Number(git(top, 'rev-list', '--count', 'HEAD..@{u}') || 0);
     const ahead = Number(git(top, 'rev-list', '--count', '@{u}..HEAD') || 0);
-    const dirty = (git(top, 'status', '--porcelain', '--untracked-files=no') || '').split('\n').filter(Boolean).map((l) => l.slice(3));
+    const dirty = dirtyPaths(top);
     if (top === instTop) {
       if (dirty.length) return stop(`インスタンスに未コミットの変更がある（${dirty.slice(0, 3).join(', ')}）`);
       if (ahead) return stop(`インスタンスに未 push の commit が ${ahead} 件ある`);
     }
     if (!behind) return;
     if (ahead) return stop(`分岐している（手元だけに ${ahead} 件、origin だけに ${behind} 件）`);
-    const incoming = (git(top, 'diff', '--name-only', 'HEAD', '@{u}') || '').split('\n').filter(Boolean);
+    const incoming = gitPathsZ(top, 'diff', '--name-only', 'HEAD', '@{u}');
     const overlap = dirty.filter((f) => incoming.includes(f));
     if (overlap.length) return stop(`手元の未コミットの変更と取り込む変更が重なる（${overlap.slice(0, 3).join(', ')}）`);
     merges.push({ top, name, behind });
