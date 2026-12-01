@@ -60,7 +60,8 @@ pwsh -NoProfile -File <このフォルダ>/orca-install-windows.ps1
    この組み合わせでは、端末・ブラウザのタブ・エージェントのいずれかが開いている作業場だけが並び、登録したリポジトリの本体（デフォルトのブランチ）の行は常に隠れる。入れた直後は作業場が無いので、一覧は空になる（5 節の初めの作業場を作れば並ぶ）
 
    項目名は stablyai/orca のソース（2026-11-09 のコミット a1734552）の英語と日本語の表示で確かめた
-4. 左下の「Add a setup script」は使わずに閉じてよい
+4. Settings → Agents の「Open agents as」（「Agent の開き方」）を Terminal（「ターミナル」）にする。Chat にすると、作業場のエージェントがターミナルの CLI でなく Orca のチャットの画面で開く。初回の起動で「Chat or Terminal」（「チャットまたはターミナル」）を聞かれたら Terminal を選ぶ。設定は端末ごとで、Remote Orca Server（tesla など）の分はその Host を選んで別に決める（設定の値は `agentDefaultSurface`）
+5. 左下の「Add a setup script」は使わずに閉じてよい
 
 作業場の左の黄色い回る輪は、その作業場のエージェントのどれかが動いていることを示す。裏で動くサブエージェントが残っていても回り続け、フックが30分届かなければ止まる。
 
