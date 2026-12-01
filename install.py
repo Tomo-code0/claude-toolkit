@@ -36,6 +36,8 @@
                                  → Webhook を設定した端末だけ、完了通知が未登録なら追記
   settings.json の SessionStart    → 人物情報のプロトコル（guides/PERSON-PROTOCOL.md）を起動・再開・/clear・要約のたびに読ませる。未登録なら追記
   settings.json の pluginConfigs  → CLAUDE.md と AGENTS.md を両方読む設定が未設定なら追記
+  settings.json の cleanupPeriodDays
+                                 → セッション記録を消さない日数（36500）を、未設定なら追記
   llm-wiki-template（clone がある端末のみ）
                                  → pull、~/.claude/llm-wiki-template と ~/.claude/LLM-WIKI.md を張り直し、
                                    vault を現行の schema に合わせる（sync_llm_wiki）
@@ -579,6 +581,36 @@ def ensure_agents_md_setting(dry: bool, quiet: bool):
     log("✅ settings.json に CLAUDE.md と AGENTS.md を両方読む設定を追記しました", quiet)
 
 
+RETENTION_DAYS = 36500
+
+
+def ensure_retention_setting(dry: bool, quiet: bool):
+    """セッション記録（~/.claude/projects の jsonl）を消さない日数を入れる。
+
+    Claude Code は既定で30日より古い記録を起動時に消す。記録は作業の経緯の原本で、
+    端末の外に写す仕組みが無い人では消えると戻らないので、事実上消さない日数にする。
+    各自が値を入れていれば触らない（短い値なら知らせるだけ）。
+    """
+    path = CLAUDE / "settings.json"
+    try:
+        settings = json.loads(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError):
+        settings = {}
+    cur = settings.get("cleanupPeriodDays")
+    if cur is not None:
+        if isinstance(cur, int) and cur < RETENTION_DAYS:
+            log(f"ℹ️  settings.json の cleanupPeriodDays は各自の値（{cur}日）のため変更しません。それより古いセッション記録は消えます", quiet)
+        else:
+            log("ℹ️  settings.json のセッション記録の保存日数は設定済みです", quiet)
+        return
+    if dry:
+        log(f"（dry-run）settings.json に cleanupPeriodDays={RETENTION_DAYS} を追記します", quiet)
+        return
+    settings["cleanupPeriodDays"] = RETENTION_DAYS
+    path.write_text(json.dumps(settings, indent=2, ensure_ascii=False), encoding="utf-8")
+    log(f"✅ settings.json に cleanupPeriodDays={RETENTION_DAYS}（セッション記録を消さない）を追記しました", quiet)
+
+
 def notice_claude_md(quiet: bool):
     """~/Projects に CLAUDE.md が残っていれば、AGENTS.md へ移すよう知らせる（移すのは各自の了承の後）。"""
     root = Path.home() / "Projects"
@@ -870,6 +902,7 @@ def main() -> int:
         ensure_notify_hooks(a.dry_run, a.quiet)
         ensure_person_protocol_hook(a.dry_run, a.quiet)
         ensure_agents_md_setting(a.dry_run, a.quiet)
+        ensure_retention_setting(a.dry_run, a.quiet)
     if a.git_default_branch:
         ensure_git_default_branch(a.git_default_branch, a.dry_run, a.quiet)
 
