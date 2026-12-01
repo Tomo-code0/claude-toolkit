@@ -62,6 +62,25 @@ Windowsで `python3` コマンドがない場合は `"command": "python ~/.claud
 
 マッピングにないメールは `@` 前の部分をそのまま表示する。
 
+## agy（Antigravity CLI）での使用
+
+`agy_statusline.py` を agy の status line に指定すると、同じ見た目で出る（agy 1.5.20 で確認）。agy の状態の JSON を Claude Code の形に読み替えて `statusline.py` に渡すだけで、見た目は `statusline.py` が持つ。
+
+```
+  Gemini 4 Hydrogen high  ctx ○ 3%  7d(12/8) ◔ 26%  my-project  work
+```
+
+- agy は残りの割合（`remaining_fraction`）を渡すので、使った割合に直して出す。週の枠は `7d`、5時間の枠があれば `5h` に出る
+- アカウント欄は agy のログイン中のメールを、上のラベル設定で変換する
+- `~/.gemini/antigravity-cli/settings.json` のトップレベルに次を足す。パスは置いた場所の絶対パスにする（`~` が展開されるかは確かめていない）
+
+```json
+"statusLine": {
+  "type": "command",
+  "command": "python3 /Users/<you>/.gemini/antigravity-cli/statusline.py"
+}
+```
+
 ## 動作しない場合のチェックリスト
 
 - `~/.claude/statusline.py` が存在するか（Mac/Linuxは実行権限も）：`ls -la ~/.claude/statusline.py`

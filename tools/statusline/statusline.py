@@ -86,6 +86,11 @@ def get_account_label():
     except (FileNotFoundError, json.JSONDecodeError):
         labels = {}
 
+    # Claude Code 以外の呼び手（agy_statusline.py）はログイン中のメールを入力に持たせて渡す
+    email = data.get('account_email')
+    if email:
+        return labels.get(email, email.split('@')[0])
+
     # キャッシュが有効なら即返す
     try:
         if time.time() - os.path.getmtime(CACHE_FILE) < CACHE_TTL:
