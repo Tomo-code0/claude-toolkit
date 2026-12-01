@@ -174,20 +174,31 @@ def main():
             fails.append(name)
 
     # 1 ログイン：ブラウザの代わりに、表示された URL の redirect_uri へ code と state を返す
-    p = subprocess.Popen([sys.executable, TOOL, "login", "t", "--client-id", "cid", "--port", "18765", "--no-browser"],
-                         env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
-    p.stdin.write("csecret\n"); p.stdin.flush()
-    url = None
-    for _ in range(50):
-        line = p.stderr.readline()
-        if line.startswith("http"):
-            url = line.strip(); break
-    qs = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
-    cb = qs["redirect_uri"][0] + "?" + urllib.parse.urlencode({"code": "c1", "state": qs["state"][0]})
-    time.sleep(0.3)
-    urllib.request.urlopen(cb).read()
-    out, err = p.communicate(timeout=30)
-    ok("login", p.returncode == 0 and "me@example.org" in out, out + err)
+    def login(*extra):
+        p = subprocess.Popen([sys.executable, TOOL, "login", "t", "--client-id", "cid", "--port", "18765", "--no-browser", *extra],
+                             env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
+        p.stdin.write("csecret\n"); p.stdin.flush()
+        url = None
+        for _ in range(50):
+            line = p.stderr.readline()
+            if line.startswith("http"):
+                url = line.strip(); break
+        qs = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+        cb = qs["redirect_uri"][0] + "?" + urllib.parse.urlencode({"code": "c1", "state": qs["state"][0]})
+        time.sleep(0.3)
+        urllib.request.urlopen(cb).read()
+        out, err = p.communicate(timeout=30)
+        return p.returncode, out, err
+
+    rc, out, err = login()
+    ok("login", rc == 0 and "me@example.org" in out, out + err)
+    with open(os.path.join(conf, "t.json"), encoding="utf-8") as f:
+        before = f.read()
+    rc, out, err = login("--user", "other@example.org")
+    with open(os.path.join(conf, "t.json"), encoding="utf-8") as f:
+        after = f.read()
+    ok("別のユーザーで許可されたら保存しない", rc != 0 and "other@example.org" in err and before == after, out + err)
+    login()  # 偽の Box は code を通すたびに前の refresh_token を無効にするので、入り直して後の検査に備える
     if os.name != "nt":  # Windows の権限は chmod では決まらない（ユーザーのプロファイルの下で守る）
         mode = oct(os.stat(os.path.join(conf, "t.json")).st_mode & 0o777)
         ok("設定ファイルの権限が 600", mode == "0o600", mode)

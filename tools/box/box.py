@@ -319,6 +319,7 @@ def cmd_login(a):
     conf = {}
     if os.path.exists(p):
         conf = load(a.account)
+    expected = a.user or conf.get("login")
     if a.client_id:
         conf["client_id"] = a.client_id
     if not conf.get("client_id"):
@@ -364,18 +365,21 @@ def cmd_login(a):
         die("state が一致しない（別の要求の応答）。やり直す")
     if "code" not in got:
         die("認可されなかった: %s" % (got.get("error_description") or got.get("error")))
-    with AccountLock(a.account):
-        tok = token_request({"grant_type": "authorization_code", "code": got["code"],
-                             "client_id": conf["client_id"], "client_secret": conf["client_secret"],
-                             "redirect_uri": redirect})
-        store_tokens(conf, tok)
-        conf["refreshed_at"] = int(time.time())
-        save(a.account, conf)
-    st, _, data = call(a.account, "GET", api_url("users/me", {"fields": "login,name,role,enterprise"}))
+    tok = token_request({"grant_type": "authorization_code", "code": got["code"],
+                         "client_id": conf["client_id"], "client_secret": conf["client_secret"],
+                         "redirect_uri": redirect})
+    # 許可したユーザーを、保存する前に確かめる。ブラウザに別のテナントのユーザーが入っていると、
+    # そのユーザーで黙って通り、別のテナントのファイルが 404 になる（2026-11-30、nho が utokyo のユーザーで入った）
+    st, _, data = http_request("GET", api_url("users/me", {"fields": "login,name,role,enterprise"}),
+                               {"Authorization": "Bearer " + tok["access_token"]})
     check(st, data)
     me = json.loads(data)
+    if expected and (me.get("login") or "").lower() != expected.lower():
+        die("%s で許可されたが、このアカウントは %s。ブラウザで %s として入り直してから、やり直す（保存していない）"
+            % (me.get("login"), expected, expected))
     with AccountLock(a.account):
-        conf = load(a.account)
+        store_tokens(conf, tok)
+        conf["refreshed_at"] = int(time.time())
         conf["login"] = me.get("login")
         save(a.account, conf)
     print("%s: %s（%s, role=%s）でログインした" % (a.account, me.get("login"), me.get("name"), me.get("role")))
@@ -635,6 +639,7 @@ def main(argv):
         p.add_argument("--client-id")
         p.add_argument("--port", type=int)
         p.add_argument("--no-browser", action="store_true")
+        p.add_argument("--user", help="許可するユーザーのログイン名。省くと前回のログイン名。違うユーザーなら保存しない")
         return cmd_login(p.parse_args(argv[1:]))
     account, rest = argv[0], argv[1:]
     if not rest:
