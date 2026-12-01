@@ -9,6 +9,8 @@
 #   pj_win <path>      Windows のネイティブの exe に渡す形（C:\…）。Mac ではそのまま返す
 #   pj_find_orca       orca CLI のパスを出す（見つからなければ空）
 #   pj_live_cwds       稼働中の claude の作業フォルダを1行1件で出す（pj_posix の形）
+#   pj_claude_home <relpath>  その案件の claude を別の CLAUDE_CONFIG_DIR（専用アカウント）で動かす指定があれば、その
+#                      フォルダを出す。指定が無ければ何も出さず 0。指定があるのに引けなければ 1（呼び出し側は止める）
 #
 # Windows の作り（2026-11-04、311C4W991 で検証）:
 # - 稼働中のセッションは ps と lsof では取れない（Git Bash の ps は MSYS のプロセスしか見えず、
@@ -123,4 +125,14 @@ for f in glob.glob(os.path.join(sys.argv[1], "*.json")):
         print(s["pid"])
 PY
   rm -f "${TMPDIR:-/tmp}/pj-live-pids.$$"
+}
+
+# 案件ごとの専用アカウントは、使い手が `PJ_CLAUDE_HOME_CMD`（既定は ~/bin/pj-claude-home）に置く実行ファイルで決める。
+# 呼び方は `<コマンド> --project <relpath>`。CLAUDE_CONFIG_DIR にするフォルダを標準出力に出し、指定が無い案件は
+# 何も出さずに 0 で終わり、指定があるのに引けないときは 0 以外で終わる。コマンドが無ければ何もしない
+# （アカウントの値はこのリポジトリに書かない。選択の切り替えは Mac 全体に効くので、起動する claude だけに付ける）
+pj_claude_home() {
+  local cmd="${PJ_CLAUDE_HOME_CMD:-$HOME/bin/pj-claude-home}"
+  [[ -x "$cmd" ]] || return 0
+  "$cmd" --project "$1"
 }

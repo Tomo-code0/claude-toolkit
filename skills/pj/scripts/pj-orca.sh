@@ -94,13 +94,28 @@ keep_prompt() {
   printf '%s\n' "$keep"
 }
 
+# 専用アカウントの案件なら claude_env にそのフォルダを入れる。引けなければ、別のアカウントで黙って動かさずに止める
+# （終了コード 3。依頼文は残す）。claude 以外（codex）には付けない
+claude_env=""
+resolve_claude_env() {  # <relpath>
+  [[ "$agent" == "claude" || -n "$resume" ]] || return 0
+  claude_env="$(pj_claude_home "$1")" && return 0
+  claude_env=""
+  echo "pj-orca.sh: $1 の専用アカウントのフォルダを引けない。開かずに止めた" >&2
+  [[ -n "$prompt_file" ]] && echo "pj-orca.sh: 依頼文は残した: $prompt_file" >&2
+  exit 3
+}
+
 # 端末で実行するコマンド。<dir> は cd する先（空なら端末の既定の場所）、残りは claude 等とその引数。
 # Mac は zsh の1行、Windows は起動用の .ps1 を書いて、それを呼ぶ1行を返す
 launch_line() {  # <dir> <program> [args...]
   local d="$1" prog="$2"; shift 2
   local keep; keep="$(keep_prompt)"
   if (( ! PJ_WIN )); then
-    local line="${d:+cd $(printf %q "$d") && }$prog"
+    # 専用アカウントの案件（pj_claude_home）は、起動する claude だけに CLAUDE_CONFIG_DIR を付ける。Orca の claude 関数は、
+    # 端末で自分で付けた CLAUDE_CONFIG_DIR を選択（selected-host）より優先する
+    local envp=""; [[ "$prog" == claude && -n "$claude_env" ]] && envp="CLAUDE_CONFIG_DIR=$(printf %q "$claude_env") "
+    local line="${d:+cd $(printf %q "$d") && }${envp}$prog"
     local a; for a in "$@"; do line+=" $(printf %q "$a")"; done
     [[ -n "$keep" ]] && line+="$(printf ' "$(cat %q; rm -f %q)"' "$keep" "$keep")"
     printf '%s\n' "$line"
@@ -219,6 +234,11 @@ ws = [w["path"] for w in json.load(sys.stdin)["result"]["worktrees"]
 print(max(ws, key=len) if ws else "")
 ')"
   if [[ -n "$wt" && -d "$dir" ]]; then
+    # 作業場の中の dir は、元のリポジトリの位置に直して案件を決める
+    top="$(git -C "$dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
+    sub="$(git -C "$dir" rev-parse --show-prefix 2>/dev/null)"; sub="${sub%/}"
+    top="$(dirname "$top")"
+    [[ "$top" == "$PROJECTS/"* ]] && resolve_claude_env "${top#"$PROJECTS"/}${sub:+/$sub}"
     run_in "$wt" "$(launch_line "$dir" claude --resume "$resume")" || exit 1
     done_msg "→ セッション $resume を Orca の作業場 $(basename "$(pj_posix "$wt")") で再開しました"
   fi
@@ -228,6 +248,7 @@ fi
 
 relpath="${relpath#/}"; relpath="${relpath%/}"
 d="$PROJECTS/$relpath"
+resolve_claude_env "$relpath"
 root="$(git -C "$d" rev-parse --show-toplevel 2>/dev/null)" || { echo "pj-orca.sh: git リポジトリではない: $d" >&2; exit 1; }
 sub="$(git -C "$d" rev-parse --show-prefix 2>/dev/null)"; sub="${sub%/}"
 name="$(basename "$relpath")-$(date +%m%d-%H%M%S)"
@@ -325,7 +346,8 @@ if [[ -n "$request" ]]; then
   prompt_file="$(python3 "$SCRIPT_DIR/pj-router.py" request "$request" "$relpath" ${prompt_file:+--body-file "$prompt_file"} --file)"
 fi
 
-if [[ -z "$sub" ]] && (( ! PJ_WIN )); then
+# 専用アカウントの案件は、Orca の agent 起動（選択に従う）ではなく端末の起動に CLAUDE_CONFIG_DIR を付ける
+if [[ -z "$sub" && -z "$claude_env" ]] && (( ! PJ_WIN )); then
   args=(--agent "$agent" --surface terminal)
   [[ -n "$prompt_file" ]] && args+=(--prompt "$(cat "$prompt_file")")
   new_workspace "$root" "$name" ${base_args[@]+"${base_args[@]}"} "${args[@]}" >/dev/null || { echo "pj-orca.sh: 作業場の作成に失敗した" >&2; exit 1; }
