@@ -27,7 +27,9 @@
 環境変数 DEDUP_RM_LEDGER に TSV のパスがあれば、消したファイルを「日時・端末・パス・種別・根拠」の
 1 行ずつで追記する（パスは ~/Projects の下なら相対）。Unison の異常報告が、外れたパスを
 「意図して消したか」で仕分けるのに使う。生成物は記録しない。値は ~ で始めてよく、端末ごとに
-ホームが違っても1つの設定で通る（絶対パスを書くと、ほかの端末では台帳に書けない）。
+ホームが違っても1つの設定で通る（絶対パスを書くと、ほかの端末では台帳に書けない）。台帳が git で
+追跡され上流があれば、追記した行だけをその場で上流へ commit・push し、手元を fast-forward する
+（未コミットで残すと、台帳を取り込む無人の同期が止まる。手元の他の変更は巻き込まない）。
 
 消した後、渡したフォルダの中で空になったフォルダも消す。終了コードは、全部消せたら 0、
 唯一の中身を残したら 3、使い方の誤りは 2。最後の行が件数のまとめで、報告にはそれを使う。
@@ -179,16 +181,110 @@ def record(rows):
     path = os.environ.get("DEDUP_RM_LEDGER")
     if not path or not rows:
         return
+    path = os.path.realpath(os.path.expanduser(path))
     root = os.path.expanduser("~/Projects") + os.sep
     stamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
     host = os.uname().nodename.split(".")[0].lower()
     try:
-        with open(os.path.expanduser(path), "a", encoding="utf-8") as f:
+        with open(path, "a", encoding="utf-8") as f:
             for f_path, kind, basis in rows:
                 rel = f_path[len(root):] if f_path.startswith(root) else f_path
                 f.write("\t".join([stamp, host, rel, kind, basis.replace("\t", " ").replace("\n", " ")]) + "\n")
     except OSError as e:
         print(f"（台帳に書けなかった：{e}）")
+        return
+    try:
+        msg = publish_ledger(path, f"削除台帳：dedup-rm が消した {len(rows)} 件（{host}）")
+    except (OSError, subprocess.SubprocessError) as e:
+        msg = f"台帳を push できなかった（{e}）。台帳の追記は未コミットで残る"
+    if msg:
+        print(f"（{msg}）")
+
+
+GIT_ENV = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}  # 資格情報を問う画面で無人の処理が止まらないように
+
+
+def g(top, *args, input=None, env=None):
+    r = subprocess.run(["git", *args], cwd=top, input=input, capture_output=True, text=True,
+                       env=env or GIT_ENV, timeout=120)
+    return r.stdout if r.returncode == 0 else None
+
+
+def publish_ledger(path, message):
+    """git 管理下の台帳なら、追記した行を上流へ直接 commit・push する。手元の他の変更は巻き込まない。
+
+    台帳の追記を未コミットで残すと、同じ台帳を上流から取り込む無人の同期（pull・fast-forward）が止まる。
+    手元のブランチで commit して push すると、上流が進んでいれば積み直し（pull --rebase）が要り、手元に
+    未コミットの変更があると積み直せず、手元だけの commit が残って同期が「分岐」で止まる。そこで手元の
+    ブランチを経ず、上流の最新の台帳の末尾に追記分を足した commit を一時の index で作って上流へ push し、
+    その後で手元を fast-forward する。作業コピーに rebase・stash・衝突を残す経路が無い。
+    git 管理外・追跡外・上流の無いブランチでは何もしない（追記だけが残る）。戻り値は報告の1行か None。
+    """
+    d = os.path.dirname(path)
+    top = (g(d, "rev-parse", "--show-toplevel") or "").strip()
+    if not top:
+        return None
+    rel = os.path.relpath(path, top)
+    if g(top, "ls-files", "--error-unmatch", "--", rel) is None:
+        return None
+    branch = (g(top, "symbolic-ref", "-q", "--short", "HEAD") or "").strip()
+    up = (g(top, "for-each-ref", "--format=%(upstream:remotename) %(upstream:remoteref)", f"refs/heads/{branch}") or "").split() if branch else []
+    if len(up) != 2:
+        return f"{os.path.basename(top)} のブランチに上流が無いので、台帳の追記は未コミットで残る"
+    remote, remoteref = up
+
+    def blob(rev):
+        return g(top, "show", f"{rev}:{rel}")
+
+    with open(path, encoding="utf-8") as f:
+        work = f.read()
+    head = blob("HEAD") or ""
+    if not work.startswith(head):
+        return f"{rel} が末尾への追記以外で変わっているので push しない。手で確かめて commit する"
+    added = work[len(head):]
+    if not added:
+        return None
+
+    for _ in range(3):
+        if g(top, "fetch", "-q", remote) is None:
+            return f"{remote} から fetch できない。台帳の追記は未コミットで残る"
+        base = (g(top, "rev-parse", "--verify", "-q", "@{u}") or "").strip()
+        ls = (g(top, "ls-tree", base, "--", rel) or "").split() if base else []
+        if len(ls) < 3:
+            return f"上流に {rel} が無いので push しない。台帳の追記は未コミットで残る"
+        upstream = blob(base) or ""
+        if upstream and not upstream.endswith("\n"):
+            upstream += "\n"
+        sha = (g(top, "hash-object", "-w", "--stdin", input=upstream + added) or "").strip()
+        tmp_index = os.path.join((g(top, "rev-parse", "--absolute-git-dir") or top).strip(), "dedup-rm.index")
+        env = {**GIT_ENV, "GIT_INDEX_FILE": tmp_index}
+        try:
+            tree = None
+            if g(top, "read-tree", base, env=env) is not None and \
+                    g(top, "update-index", "--cacheinfo", f"{ls[0]},{sha},{rel}", env=env) is not None:
+                tree = (g(top, "write-tree", env=env) or "").strip()
+        finally:
+            if os.path.exists(tmp_index):
+                os.remove(tmp_index)
+        commit = (g(top, "commit-tree", tree, "-p", base, input=message + "\n") or "").strip() if tree else ""
+        if not commit:
+            return "台帳の commit を作れなかった。台帳の追記は未コミットで残る"
+        if g(top, "push", "-q", remote, f"{commit}:{remoteref}") is not None:
+            break
+    else:
+        return f"{remote} へ push できなかった（3回）。台帳の追記は未コミットで残る"
+    g(top, "fetch", "-q", remote)
+
+    # 追記した行は上流に入った。手元の台帳を HEAD の版へ戻して fast-forward する。戻した間に別の追記が
+    # 入っていれば触らない。fast-forward できなくても、台帳は HEAD の版のままにして次の同期に任せる
+    # （上流に同じ行があるので失われず、未コミットで残すと同期が止まる）
+    with open(path, encoding="utf-8") as f:
+        if f.read() != work:
+            return f"台帳を {remote} へ push した。手元の台帳はその後も変わったので、そのまま残す"
+    g(top, "checkout", "-q", "HEAD", "--", rel)
+    if g(top, "merge", "-q", "--ff-only", "@{u}") is None:
+        return f"台帳を {remote} へ push した。手元のブランチは fast-forward できないので、次の同期で取り込む"
+    return f"台帳を {remote} へ push し、手元を追随させた"
 
 
 def shown(p):
