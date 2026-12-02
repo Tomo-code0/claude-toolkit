@@ -12,7 +12,7 @@ agy が statusLine の command に渡す JSON（1.5.20 で実測）を Claude Co
 - quota.<枠>.remaining_fraction（残りの割合）→ rate_limits の used_percentage（使った割合）。
   名前に weekly を含む枠を seven_day、5h・five_hour を含む枠を five_hour へ。
   同じ種類の枠が複数あるときは、名前が今のモデルの系統（gemini など）で始まるものを採る
-- email → account_email（statusline.py はこれがあれば Claude のログインの代わりに使う）
+- email → account_email（statusline.py はこれがあれば Claude のログインの代わりに使う。無ければ "-"）
 """
 import json
 import os
@@ -62,14 +62,19 @@ def convert(data):
             }
     if rate:
         out["rate_limits"] = rate
-    if data.get("email"):
-        out["account_email"] = data["email"]
+    # 無いときも "-" を渡す。渡さないと statusline.py が Claude のログインを表示してしまう
+    out["account_email"] = data.get("email") or "-"
     return out
 
 
 def main():
+    # Windows はパイプへの出力が cp932 になり、印（◔◑◕）で落ちる。statusline.py と同じく UTF-8 に寄せる
     try:
-        data = json.load(sys.stdin)
+        sys.stdout.reconfigure(encoding="utf-8")
+    except (AttributeError, ValueError, OSError):
+        pass
+    try:
+        data = json.loads(sys.stdin.buffer.read().decode("utf-8"))
     except ValueError:
         return
     r = subprocess.run([sys.executable, STATUSLINE], input=json.dumps(convert(data)),

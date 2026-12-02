@@ -23,6 +23,8 @@
 配置するもの:
   skills/*/                      → ~/.claude/skills/<name>
   tools/statusline/statusline.py → ~/.claude/statusline.py
+  tools/statusline/agy_statusline.py・codex_statusline.py
+                                 → ~/.claude/（agy・Codex の status line を statusline.py と同じ見た目で出す）
   conventions/*.md               → ~/.claude/conventions/
   guides/*.md                    → ~/.claude/
   instructions/*.md              → ~/.claude/instructions/
@@ -32,6 +34,10 @@
   tools/claude-chrome/claude-chrome.sh
                                  → ~/.local/bin/claude-chrome（macOS のみ）。AI が操作する Chrome の起動口（tools/claude-chrome/README.md）
   settings.json の statusLine     → 未設定なら追記／本スクリプトが書いた値なら更新
+  agy の settings.json の statusLine
+                                 → agy が入っている端末だけ。未設定なら追記／本スクリプトが書いた値なら更新
+  Codex の config.toml の status line
+                                 → Codex が入っている端末だけ。[features]・[tui] のキーと [mcp_servers.statusline]
   settings.json の Stop・UserPromptSubmit
                                  → Webhook を設定した端末だけ、完了通知が未登録なら追記
   settings.json の SessionStart    → 人物情報のプロトコル（guides/PERSON-PROTOCOL.md）を起動・再開・/clear・要約のたびに読ませる。未登録なら追記
@@ -246,6 +252,9 @@ def place_md_dirs(root: Path, mode: str, plan: Plan, dry: bool, quiet: bool):
                 log(f"⚠️  {md.name} の配置に失敗しました（スキップして続行）: {e}", quiet)
 
 
+AGENT_STATUSLINES = ("agy_statusline.py", "codex_statusline.py")
+
+
 def place_statusline(root: Path, mode: str, plan: Plan, dry: bool, quiet: bool) -> bool:
     src = root / "tools" / "statusline" / "statusline.py"
     if not src.is_file():
@@ -253,6 +262,9 @@ def place_statusline(root: Path, mode: str, plan: Plan, dry: bool, quiet: bool) 
     dest = CLAUDE / "statusline.py"
     if dry:
         plan.record("statusline.py", dest.exists())
+        for name in AGENT_STATUSLINES:
+            if (root / "tools" / "statusline" / name).is_file():
+                plan.record(name, (CLAUDE / name).exists())
         return True
     try:
         plan.record("statusline.py", _place(src, dest, mode))
@@ -262,6 +274,16 @@ def place_statusline(root: Path, mode: str, plan: Plan, dry: bool, quiet: bool) 
         return False
     if mode == "copy" and platform.system() != "Windows":
         dest.chmod(0o755)
+    # agy・Codex 用の読み替え。statusline.py と同じフォルダから statusline.py を呼ぶ
+    for name in AGENT_STATUSLINES:
+        a_src = root / "tools" / "statusline" / name
+        if not a_src.is_file():
+            continue
+        try:
+            plan.record(name, _place(a_src, CLAUDE / name, mode))
+        except OSError as e:
+            plan.failed.append(name)
+            log(f"⚠️  {name} の配置に失敗しました: {e}", quiet)
     return True
 
 
@@ -546,6 +568,127 @@ def ensure_statusline_setting(dry: bool, quiet: bool):
     settings["statusLine"] = {"type": "command", "command": want}
     path.write_text(json.dumps(settings, indent=2, ensure_ascii=False), encoding="utf-8")
     log(f"✅ settings.json の statusLine を{action}しました", quiet)
+
+
+def _python_for_agents() -> str:
+    """agy・Codex から status line のスクリプトを起動する Python。
+
+    Windows は Claude Code と同じ理由で、空白を消した 8.3 短縮パスを裸で置く
+    （_statusline_command）。POSIX は python3 で足りる。"""
+    if platform.system() == "Windows":
+        return _windows_statusline_exe()
+    return "python3"
+
+
+def ensure_agy_statusline(dry: bool, quiet: bool):
+    """agy の status line を agy_statusline.py にする（agy が入っている端末だけ）。
+
+    agy は statusLine の command に状態の JSON を渡す（1.5.20 で確認）。agy の settings.json は
+    agy が信頼したフォルダを書き足していく端末ごとのファイルなので、statusLine の項目だけを
+    書く。別の仕組みの statusLine には触れない。agy を一度も起動していなくても置ける。"""
+    script = CLAUDE / "agy_statusline.py"
+    if not shutil.which("agy") or not script.exists():
+        return
+    path = Path.home() / ".gemini" / "antigravity-cli" / "settings.json"
+    try:
+        settings = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        settings = {}
+    except json.JSONDecodeError:
+        log("⚠️  agy の settings.json が読めないため status line を設定しません", quiet)
+        return
+    want = {"type": "command",
+            "command": f'{_python_for_agents()} "{str(script).replace(chr(92), "/")}"'}
+    cur = settings.get("statusLine")
+    if cur == want:
+        log("ℹ️  agy の status line は最新です", quiet)
+        return
+    if isinstance(cur, dict) and "statusline" not in str(cur.get("command", "")):
+        log("ℹ️  agy の status line は別の仕組みのため変更しません", quiet)
+        return
+    if dry:
+        log("（dry-run）agy の status line を設定します", quiet)
+        return
+    settings["statusLine"] = want
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(settings, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    log("✅ agy の status line を設定しました", quiet)
+
+
+def _toml_set(lines, table, key, value_line):
+    """[table] の key を value_line にする（無ければ区画の末尾、表が無ければ見出しごと末尾へ）。"""
+    hdr = next((i for i, l in enumerate(lines) if l.strip() == f"[{table}]"), None)
+    if hdr is None:
+        while lines and lines[-1].strip() == "":
+            lines.pop()
+        lines += ["", f"[{table}]", value_line, ""]
+        return True
+    end = next((i for i in range(hdr + 1, len(lines)) if lines[i].strip().startswith("[")), len(lines))
+    for i in range(hdr + 1, end):
+        if lines[i].split("=", 1)[0].strip() == key:
+            if lines[i] == value_line:
+                return False
+            lines[i] = value_line
+            return True
+    insert = end
+    while insert > hdr + 1 and lines[insert - 1].strip() == "":
+        insert -= 1
+    lines.insert(insert, value_line)
+    return True
+
+
+def ensure_codex_statusline(dry: bool, quiet: bool):
+    """Codex の status line を codex_statusline.py にする（Codex が入っている端末だけ）。
+
+    Codex（0.172.0 で確認）は status line を MCP の stdio サーバーから受け取る実験機能を持つ。
+    config.toml は Codex 自身が書き込む端末ごとのファイルなので、次の3つだけを書く。
+      [features] tui_extensions_statusline = true
+      [tui] status_line_provider = { server = "statusline", tool = "statusline" }
+      [mcp_servers.statusline] command・args
+    status_line_provider が別の provider を指していれば触れない。"""
+    script = CLAUDE / "codex_statusline.py"
+    if not shutil.which("codex") or not script.exists():
+        return
+    home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+    path = home / "config.toml"
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        text = ""
+    lines = text.split("\n") if text else []
+    provider = 'status_line_provider = { server = "statusline", tool = "statusline" }'
+    for l in lines:
+        if l.split("=", 1)[0].strip() == "status_line_provider" and l.strip() != provider:
+            log("ℹ️  Codex の status line は別の仕組みのため変更しません", quiet)
+            return
+    py = sys.executable if platform.system() == "Windows" else "python3"
+    changed = False
+    changed |= _toml_set(lines, "features", "tui_extensions_statusline", "tui_extensions_statusline = true")
+    changed |= _toml_set(lines, "tui", "status_line_provider", provider)
+    changed |= _toml_set(lines, "mcp_servers.statusline", "command", f"command = {json.dumps(py)}")
+    changed |= _toml_set(lines, "mcp_servers.statusline", "args",
+                         f"args = {json.dumps(['-u', str(script)])}")
+    if not changed:
+        log("ℹ️  Codex の status line は最新です", quiet)
+        return
+    new = "\n".join(lines)
+    try:
+        import tomllib
+        tomllib.loads(new)
+    except ImportError:
+        pass
+    except Exception:
+        log("⚠️  Codex の config.toml を書き換えると TOML として読めなくなるため、status line を設定しません", quiet)
+        return
+    if dry:
+        log("（dry-run）Codex の status line を設定します", quiet)
+        return
+    home.mkdir(parents=True, exist_ok=True)
+    # config.toml は MCP の秘密の値を持つことがあるので、新しく作るときも本人だけが読める形にする
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+        f.write(new)
+    log("✅ Codex の status line を設定しました（Codex を起動し直すと出ます）", quiet)
 
 
 AGENTS_MD_PLUGIN = "cc-plugin-agents-md@builtin"
@@ -898,6 +1041,10 @@ def main() -> int:
     sync_llm_wiki(a.mode, a.dry_run, a.quiet)
     if not a.no_settings and has_sl:
         ensure_statusline_setting(a.dry_run, a.quiet)
+    # agy・Codex の設定は Claude Code の settings.json と別のファイルなので --no-settings に関わらず行う
+    if has_sl:
+        ensure_agy_statusline(a.dry_run, a.quiet)
+        ensure_codex_statusline(a.dry_run, a.quiet)
     if not a.no_settings:
         ensure_notify_hooks(a.dry_run, a.quiet)
         ensure_person_protocol_hook(a.dry_run, a.quiet)
