@@ -81,6 +81,26 @@ Windowsで `python3` コマンドがない場合は `"command": "python ~/.claud
 }
 ```
 
+## Codex CLI での使用
+
+`codex_statusline.py` を Codex の status line の provider にすると、同じ見た目で出る（Codex 0.172.0 で確認）。Codex は status line を MCP の stdio サーバーから受け取る（実験機能）。このスクリプトは Codex の状態を Claude Code の形に読み替えて `statusline.py` に渡し、返った色付きの文字を Codex の UI tree に直す。
+
+- 5時間・週の枠は Codex のアカウントの使用率、アカウント欄は `~/.codex/auth.json` のログイン中のメールを上のラベル設定で変換する
+- `ctx` は Codex が文脈の使用率を渡したときだけ出る（起動直後は出ない）
+- `~/.codex/config.toml` に次を足す（パスは置いた場所の絶対パス）。Codex を起動し直すと出る
+
+```toml
+[features]
+tui_extensions_statusline = true
+
+[tui]
+status_line_provider = { server = "statusline", tool = "statusline" }
+
+[mcp_servers.statusline]
+command = "python3"
+args = ["-u", "/Users/<you>/.../tools/statusline/codex_statusline.py"]
+```
+
 ## 動作しない場合のチェックリスト
 
 - `~/.claude/statusline.py` が存在するか（Mac/Linuxは実行権限も）：`ls -la ~/.claude/statusline.py`
