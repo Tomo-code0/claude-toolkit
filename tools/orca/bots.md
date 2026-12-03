@@ -1,7 +1,7 @@
 # Orca Bots で秘書の bot を作る
 
 作成日：2026-11-22
-改訂日：2026-12-01
+改訂日：2026-12-04
 
 ## 1. 目的
 
@@ -47,6 +47,7 @@ BOT=~/.orca/bots/<名前の小文字>
 TOOLKIT=<claude-toolkit の clone>   # 配布パッケージなら ~/Projects/saito-la/claude/vendor/claude-toolkit
 mv "$BOT/SOUL.md" "$BOT/SOUL.orig.md"
 ln -s "$TOOLKIT/tools/orca/bot-SOUL.md" "$BOT/SOUL.md"
+mkdir -p "$BOT/.claude" && ln -s "$TOOLKIT/tools/orca/bot-settings.json" "$BOT/.claude/settings.json"   # 10節
 ```
 
 Windows は symlink の作成に権限が要るので、symlink ではなくコピーにし、claude-toolkit を取り直すたびにコピーし直す。bot 機能は Mac 限定ではない。公式の文書は OS に触れていないが、1.4.265 以降の各版に Windows 版（`orca-windows-setup.exe`）があり、ソース（2026-11-22 の `af76ca77`）の bot のコードは OS で機能を絞らず、Windows 向けの扱い（プロジェクトの結び付けを junction で張る、MCP サーバーの `.cmd` の起動など）を持つ。Mac にだけあるのは、眠りかけの間の動き方の扱いである。
@@ -113,3 +114,12 @@ bot が開き、見張れるのは、置いた機のセッションだけであ�
 - 「いま動いているのは」に答えるのは、各 bot の端末の分だけになる。全体は秘書の仕組みの台帳と today.md で見る
 - 1台でしか動かしてはいけない仕事（常駐の自動処理、二重に処理すると困るもの）は、決めた1台でだけ行う。どれがそうかは、持ち主の秘書の仕組みの設定と計画に従う
 - iPhone・iPad は、常に動いている1台とだけペアリングする。眠る端末とつなぐと、返事の来ない bot が並ぶ
+
+## 10. 使用量を抑える
+
+秘書の bot のチャットは、放っておくと何日も1本で続き、文脈が数十万トークンまで膨らむ。Claude Code はプロンプトのキャッシュを1時間だけ残すので、1時間を超えて間が空くたびに、次の応答は膨らんだ文脈を丸ごと書き直す。ある bot の6日分（依頼50件）を測ると、使用量の約7割がこの書き直しで、前の文脈を使った依頼（「はい」「進めて」のような返事・続き）は、どれも直前のやり取りから30分以内だった。秘書の依頼はほぼ独立していて、長く続けても役に立たない。
+
+- Home Chat を、60分動きが無ければ新しくする。[orca-bot-fresh-chat.py](orca-bot-fresh-chat.py) を `python3 <このフォルダ>/orca-bot-fresh-chat.py --install` で LaunchAgent に入れると、10分おきに見て `orca bot new-chat` を呼ぶ。bot に頼まず CLI で切り替えるのでトークンを使わず、作業中・返事待ちのチャットは待つ。続く仕事は Items に置けば、新しいチャットでもそこから続く。毎朝決まった時刻に bot に新しくさせる自動処理（Automations）は要らない。bot の応答を1回走らせる分だけ使用量を食う。同じ記録での見積もりは、60分で新しくすると今の約2割、毎朝1回なら約3割、依頼ごとなら約4割（始めの文脈を毎回書くうえ、続きの依頼が切れる）
+- 秘書が使わない道具の説明を外す。新しいチャットは始めに8万トークンほど読み、うち2万トークンほどは秘書が使わない道具（成果物のページ・ワークフロー・子エージェントなど）の説明である。[bot-settings.json](bot-settings.json) を bot のフォルダの `.claude/settings.json` に張ると（5節）、`permissions.deny` で丸ごと禁じた道具は説明ごと外れる。実作業は開いた先のセッションで行うので、bot から外して困らない
+- モデルは Sonnet 5.5 にする。秘書の仕事は行き先を決めて開くことが主で、Opus ほどの判断は要らない。Sonnet 5.5 はどの単価も Opus 5.5 の半分。推論の強さは使用量にほとんど効かない（出力は全体の2%ほど）。モデルは bot の設定の画面で替える
+- 効き目は、bot のセッションの記録（`~/.claude/projects/` の下の、bot のフォルダの名前のもの）の usage で見られる
