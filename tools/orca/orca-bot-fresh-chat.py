@@ -27,7 +27,10 @@ INTERVAL = 600    # 確かめる間隔（秒）。新しくなるのは最後の
 STATE = os.path.expanduser('~/.local/state/orca-bot-fresh-chat')
 LOG = f'{STATE}/orca-bot-fresh-chat.log'
 SELF = os.path.abspath(__file__)
-ORCA = shutil.which('orca') or '/Applications/Orca.app/Contents/Resources/bin/orca'
+# launchd の PATH には入っていないので、Homebrew・管理者権限なしで入れた場合（orca-install-user.sh）の置き場も探す
+ORCA = shutil.which('orca') or next((p for p in map(os.path.expanduser, (
+    '/opt/homebrew/bin/orca', '~/.local/bin/orca', '/Applications/Orca.app/Contents/Resources/bin/orca',
+    '~/Applications/Orca.app/Contents/Resources/bin/orca')) if os.path.exists(p)), 'orca')
 
 
 def log(msg, dry):
