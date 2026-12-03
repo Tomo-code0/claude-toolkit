@@ -113,12 +113,16 @@ start() {
   open $bg -n -a "$APP" --args \
     --user-data-dir="$PROFILE" \
     --remote-debugging-port="$PORT" \
-    --no-first-run --no-default-browser-check \
-    "$@" >/dev/null 2>&1
+    --no-first-run --no-default-browser-check >/dev/null 2>&1
   for _ in $(seq 30); do
     sleep 0.5
     give_back_front 1
-    if cdp_up; then ensure_tab; apply_icon; give_back_front 10; return 0; fi
+    if cdp_up; then
+      # 自分が起動した直後にあるタブは前回のプロセスから戻ったもの（release.mjs の --leftover）。閉じないと release が
+      # 人のタブとみなして終了せず、Chrome が出たまま残る。CDP が応答する時点で復元は済んでいる（2026-12-04 実測）
+      node "$HERE/release.mjs" "$PORT" --leftover >&2 || true
+      ensure_tab; apply_icon; give_back_front 10; return 0
+    fi
   done
   echo "起動できませんでした: ${PROFILE}（同じフォルダの Chrome が別のポートで動いていれば、stop してからやり直す）" >&2
   return 1
@@ -141,12 +145,10 @@ case "${1:-status}" in
     ;;
   open)
     url="${2:?URL を指定してください}"
-    if cdp_up; then
-      # 同じ user-data-dir で起動し直すと、走っているインスタンスにタブが渡る
-      open -na "$APP" --args --user-data-dir="$PROFILE" "$url"
-    else
-      FOREGROUND=1 start "$url"
-    fi
+    # 未起動なら先に起動する（URL を起動の引数に渡すと、start が戻ったタブと一緒に閉じてしまう）。
+    # 同じ user-data-dir で起動し直すと、走っているインスタンスにタブが渡る
+    cdp_up || FOREGROUND=1 start || exit 1
+    open -na "$APP" --args --user-data-dir="$PROFILE" "$url"
     ;;
   tab)
     url="${2:-about:blank}"

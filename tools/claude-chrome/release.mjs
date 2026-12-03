@@ -13,6 +13,11 @@
 //   終了しても、ログインはプロファイルに残るので、次の処理の start で戻る。
 //
 // connectOverCDP の browser.close() は切断だけで、タブも Chrome も残る。後始末はこの口を呼ぶ側が行う。
+//
+// --leftover（claude-chrome の start が、自分で起動した直後にだけ呼ぶ）: 中身のあるタブをすべて閉じ、Chrome は終了しない。
+//   起動した直後のタブは、前回のプロセスから戻ってきたもので、動いている誰のものでもない。Chrome は「前回のセッションを
+//   復元」の設定（Chrome にログインしたアカウントの同期で、人の Chrome の設定が入る）で前回のタブを戻し、release は
+//   それを人のタブとみなして終了しないので、放っておくと起動のたびに戻って Chrome が出たまま残る（2026-12-04 に実害）。
 import { realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
@@ -59,12 +64,20 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.ar
   const port = args.shift();
   let match = null;
   const ids = [];
+  let leftover = false;
   while (args.length) {
     const a = args.shift();
     if (a === '--match') match = args.shift();
+    else if (a === '--leftover') leftover = true;
     else ids.push(a);
   }
-  if (!port) { console.error('usage: release.mjs <port> [--match <regex>] [targetId...]'); process.exit(2); }
+  if (!port) { console.error('usage: release.mjs <port> [--match <regex>] [targetId...] | --leftover'); process.exit(2); }
+  if (leftover) {
+    const all = await pages(port).catch(() => []);
+    const r = await releaseChrome({ port, targetIds: all.filter((t) => !EMPTY_TAB.test(t.url)).map((t) => t.id), quit: false });
+    if (r.closed) console.log(`前回のプロセスから戻ったタブ ${r.closed} 枚を閉じました`);
+    process.exit(0);
+  }
   const r = await releaseChrome({ port, targetIds: ids, match });
   console.log(r.quit ? `タブ ${r.closed} 枚を閉じ、Chrome を終了しました` : `タブ ${r.closed} 枚を閉じました（残り ${r.remaining.length} 枚のため Chrome は終了しません）`);
 }

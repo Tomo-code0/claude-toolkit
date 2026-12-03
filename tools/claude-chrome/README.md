@@ -93,6 +93,8 @@ AI がブラウザを操作している間も、人は同じ Mac で別の作業
 
 `connectOverCDP` の `browser.close()` は切断だけで、タブも Chrome も残る。無人のスクリプトは終わりに必ず `release` を通す（`finally` や `trap`）。自分が開いたタブ（targetId か、URL が `--match` に当たるもの）を閉じ、中身のあるタブが1枚も残らなければ Chrome も終了する。人が開いたタブが残っていれば終了しない。Node から呼ぶときは [release.mjs](release.mjs) の `releaseChrome` を import する。規則と限界は同ファイルの冒頭。
 
+`start` は自分で起動した直後、中身のあるタブをすべて閉じる（`release.mjs --leftover`）。起動した直後のタブは前回のプロセスから戻ったもので、動いている誰のものでもない。Chrome にログインしたプロファイルは、人の Chrome の「起動時に前回のセッションを復元」の設定を同期で受け取り（`Secure Preferences` の `account_values.session`。`--disable-sync` では止まらない）、前回のタブを戻す。閉じないと `release` が人のタブとみなして終了せず、起動のたびに戻って Chrome が出たまま残る（2026-12-04、private のプロファイルで Gmail のタブが戻り続けた）。`open` が未起動の Chrome を起動するときも、先に起動してから URL を渡す。
+
 macOS では全ウィンドウを閉じても Chrome のプロセスが残り、CDP も応答し続ける。その状態は browser context が無いため、`connectOverCDP` が `Browser context management is not supported` で失敗する。`start` は空タブを1枚立てて、この状態を解消する。
 
 ## 7. 前提と制約
