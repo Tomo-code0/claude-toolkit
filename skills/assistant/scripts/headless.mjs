@@ -32,7 +32,7 @@
  */
 import { spawn, spawnSync, execFile } from 'child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs';
-import { hostname } from 'os';
+import { hostname, tmpdir } from 'os';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { promisify } from 'util';
@@ -265,13 +265,17 @@ function mcpConfig() {
   return { mcpServers: { [H.gmailMcp]: server } };
 }
 
+// 一時置き場（os.tmpdir() と、Mac・Linux の /tmp）も --add-dir に入れる。作業ディレクトリの外のファイルを `< file` で読む
+// Bash は、サブエージェントでは dontAsk に拒まれる（2026-12-04 に確かめた）。モデルが一時ファイルをどこに置いても手順が止まらないようにする
+const TMP_DIRS = [...new Set([tmpdir(), ...(process.platform === 'win32' ? [] : ['/tmp', '/private/tmp'])])];
+
 function claudeArgs() {
   const mcp = mcpConfig();
   return ['-p', '--model', H.model, '--output-format', 'json',
     '--strict-mcp-config', ...(mcp ? ['--mcp-config', JSON.stringify(mcp)] : []),
     // project だけを読む：インスタンスの開始時のフック（Notes の取り込みと collect）は効き、使い手の設定・フック・許可は読まない
     '--setting-sources', 'project', '--no-session-persistence', '--permission-mode', 'dontAsk',
-    '--add-dir', PROJECTS, ENGINE,
+    '--add-dir', PROJECTS, ENGINE, ...TMP_DIRS,
     // 組み込みの /init（CLAUDE.md を作るスキル）と取り違えないよう、スキルの道具は使わせない
     '--disallowedTools', 'Skill',
     '--allowedTools', ...allowedTools()];
