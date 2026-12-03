@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# hook-events: UserPromptSubmit  （settings.json に要る登録。drift-check が照合する。書式は hooks/README.md「登録」）
 # 新しい依頼が入ったことを notify-chat.sh へ知らせるフック（UserPromptSubmit から呼ぶ）。
 # やることは通知の予約を取り消すことだけ。まだ終わっていないので鳴らしてはいけない。
 #

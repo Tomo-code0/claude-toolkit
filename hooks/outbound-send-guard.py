@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# hook-events: PreToolUse[Bash] PreToolUse[mcp__.*__schedule_draft]  （settings.json に要る登録。drift-check が照合する。書式は hooks/README.md「登録」）
 """PreToolUse（Bash・MCP）：相手に届く送信を含むコマンドとツールを、実行の直前にユーザーへ確認させる。
 
 対象はメールの送信・カレンダー招待の通知・チャットへの投稿のように、実行した瞬間に相手へ

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# hook-events: PreToolUse[Bash]  （settings.json に要る登録。drift-check が照合する。書式は hooks/README.md「登録」）
 """PreToolUse（Bash）：守る場所（既定は ~/Projects と Orca の作業場 ~/orca/workspaces）のファイルを直接消すコマンドを止め、dedup-rm へ回す。
 
 消してよいかの判定はしない。判定は ~/.claude/scripts/dedup-rm.py が、消すファイルそのものについて

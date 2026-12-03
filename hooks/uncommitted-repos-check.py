@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# hook-events: Stop  （settings.json に要る登録。drift-check が照合する。書式は hooks/README.md「登録」）
 """セッションが触れたリポジトリの未コミット・未 push を Stop で検査する。
 
 SESSION-END.md の Step 5 を機械で支える歯止め。cwd のリポジトリだけでなく、セッション中に

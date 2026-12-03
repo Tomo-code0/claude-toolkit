@@ -1,7 +1,7 @@
 # hooks
 
 作成日：2026-09-28
-改訂日：2026-11-18
+改訂日：2026-12-04
 
 Claude Code のフックとして `~/.claude/hooks/` に置くスクリプト。Google Chat への完了通知、Markdown 見出しの規約検査、相手に届く送信の検査、削除の検査、応答の言語の検査、AI 用 Chrome の残りタブの検査と、これらの検査を Codex CLI でも効かせる仲介を収める。
 
@@ -14,6 +14,8 @@ Claude Code のフックとして `~/.claude/hooks/` に置くスクリプト。
 ### 登録
 
 置いただけではフックは動かない。`~/.claude/settings.json` の `hooks` から呼んで初めて効く。
+
+各スクリプトは2行目の `# hook-events:` に、効くのに要る登録を `イベント[matcher]` の空白区切りで宣言する（matcher の無いイベントは名前だけ）。これが要る登録の正本で、下の各節の JSON は書き方の例。スクリプトを直して要る登録が変わったら、この行を同じコミットで直す。使い手の側の点検（齋藤の環境では ai-environment の `drift-check.py`）がこの行と `settings.json` を照合し、足りない登録と宣言に無いイベントでの呼び出しを報せる（2026-11-27 に残りタブの検査が Bash の前後の登録を要るようになったのに `settings.json` が古いままで、1週間タブを1枚も記録していなかった）。
 
 - 完了通知：`install.py` が `Stop` と `UserPromptSubmit` に登録する。登録するのは `~/.config/claude-chat-notify/webhook.env` がある端末だけで、`--no-settings` を付けたときと、既に `notify-chat` を呼ぶ登録があるときは足さない。Webhook を使わない人の設定にフックを増やさないための条件なので、`webhook.env` を後から置いたら `install.py` をもう一度実行する
 - 見出しの検査：`install.py` は登録しない。規約を機械で守らせたい範囲に応じて、ユーザーの `settings.json` か、プロジェクトの `.claude/settings.json` に自分で足す（下の「Markdown 見出しの検査」）

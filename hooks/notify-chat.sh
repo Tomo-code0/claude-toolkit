@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# hook-events: Stop  （settings.json に要る登録。drift-check が照合する。書式は hooks/README.md「登録」）
 # 依頼された処理が全部終わったことを Google Chat のスペースへ知らせる（Stop フックから呼ぶ）。
 #
 # 既定では鳴らない。「終わったら通知して」と頼まれたときだけ、Claude が
