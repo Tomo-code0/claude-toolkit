@@ -62,7 +62,7 @@ Claude Code用の汎用Skill・規約集。プロジェクト非依存のツー�
 | [agents-md-migrate](skills/agents-md-migrate/SKILL.md) | プロジェクトの指示ファイルを `CLAUDE.md` から `AGENTS.md`（Claude Code・Codex・agy が共通に読む名前）へ移す。計画を見せてから git mv・リンクの書き換え・コミットまで行う |
 | [notes-send](skills/notes-send/SKILL.md) | まとめ・行程・チェックリスト・md を、iPhone で読みやすい文字の大きさの Apple Notes のノートにして送る。プレビューで確認を取ってから送り、読み戻して確かめる（macOS のみ） |
 
-**用途が特定の業務に閉じるもの**（これも `install.py` が `~/.claude/skills/` へ置く）4件：
+**用途が特定の業務に閉じるもの**（これも `install.py` が `~/.claude/skills/` へ置く）5件：
 
 | スキル | 内容 | 使う場面 |
 |---|---|---|
@@ -70,6 +70,7 @@ Claude Code用の汎用Skill・規約集。プロジェクト非依存のツー�
 | [schedule-reply](skills/schedule-reply/SKILL.md) | 日程調整メール(tonton/調整さん/よていくん)にGoogleカレンダーの空きで自動回答（要・個別セットアップ、上級者向け） | 同上 |
 | [meishi-rename](skills/meishi-rename/SKILL.md) | 名刺スキャンPDFのファイル名をOCR結果から整形 | 名刺整理を行うプロジェクト |
 | [person-research](skills/person-research/SKILL.md) | 人物調査URLからレジストリを横断調査し根拠付きレポートを作成 | 面談の前などに人物を調べるとき |
+| [monthly-claude-report](skills/monthly-claude-report/SKILL.md) | AI活用の月次報告（端末の Claude Code の使い方を月1回まとめて組織の Box に置く定期実行）を手で動かす・状態を見る。本体と組織の設定の書き方は [tools/monthly-report](tools/monthly-report/README.md) | 組織でメンバーの AI 活用を月次で共有するとき |
 
 ## インストール
 

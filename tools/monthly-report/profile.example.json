@@ -1,0 +1,11 @@
+{
+  "id": "example-org",
+  "org": "例センター",
+  "orgFull": "例大学病院 例センター",
+  "reader": "センター長",
+  "boxAccount": "example",
+  "boxFolder": "123456789012",
+  "boxPath": "Projects/AI活用/月次報告",
+  "firstMonth": "2026-12",
+  "setupHint": "配布リポジトリのインストーラをもう一度実行してください"
+}
