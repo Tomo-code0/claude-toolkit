@@ -5,6 +5,7 @@
 
   python register.py --profile <組織の設定.json>         氏名を聞き（初回だけ）、設定を書き、毎日 10:00 の定期実行を登録する
   python register.py --profile <組織の設定.json> --off   定期実行を外す（設定と報告は残す）
+  python register.py --profile <組織の設定.json> --name 齋藤俊樹   氏名を聞かずに渡す（Claude から実行するときなど、画面で入力できないとき）
 
 組織の設定（profile）の書き方は README.md と profile.example.json。各自の設定は
 ~/.config/<profile の id>/monthly-report.json に書く。定期実行は毎日動くが、run.mjs が同じ月の報告を
@@ -137,9 +138,12 @@ def main():
         return
 
     conf = load()
+    given = (arg("--name") or "").replace(" ", "").replace("　", "")
+    if given:
+        conf["name"] = given
     if not conf.get("name"):
         if not sys.stdin.isatty():
-            print("ℹ️  氏名を聞けないので、月次報告の定期実行は登録しません（端末の画面から実行し直してください）")
+            print("ℹ️  氏名を聞けないので、月次報告の定期実行は登録しません（端末の画面から実行し直すか、--name で氏名を渡してください）")
             return
         try:
             name = input("月次報告に使う氏名を漢字で入力してください（例：齋藤俊樹。空白なし）: ").strip().replace(" ", "").replace("　", "")
