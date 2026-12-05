@@ -157,6 +157,9 @@ def main():
     conf.pop("repo", None)
     conf.update({"claude": claude, "node": node, "python": sys.executable,
                  "run": str(HERE / "run.mjs"), "profile": str(PROFILE)})
+    gh = which("gh.exe", "gh") if system == "Windows" else which("gh")
+    if gh:  # profile.githubIssue で Issue を作るときに使う。定期実行は PATH が短いことがあるので場所を持つ
+        conf["gh"] = gh
     save(conf)
 
     ok, err = register_windows(node) if system == "Windows" else register_mac(node)

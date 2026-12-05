@@ -5,6 +5,7 @@
 //   node run.mjs --profile <組織の設定.json> --month 2026-11     月を指定する
 //   node run.mjs --profile <組織の設定.json> --force             その月の報告を作り直す（置き直す）
 //   node run.mjs --profile <組織の設定.json> --no-upload         作るだけで Box に置かない
+//   node run.mjs --profile <組織の設定.json> --no-issue          作っても GitHub の Issue で知らせない（profile に githubIssue があるとき）
 //   node run.mjs --profile <組織の設定.json> --status            設定と、作った・置いた報告の一覧を出す
 //
 // 組織の設定（profile）は組織の配布リポジトリが持つ（書き方は README.md と profile.example.json）。
@@ -61,6 +62,7 @@ if (!conf || !conf.name) {
 const state = readJson(STATE, {});
 state.uploaded ||= {}; // 端末の分を Box に置いた月
 state.merged ||= {}; // <氏名>.md を置いたときの指紋
+state.issued ||= {}; // GitHub の Issue で知らせた月（profile.githubIssue があるときだけ使う）
 const saveState = () => fs.writeFileSync(STATE, JSON.stringify(state, null, 2), "utf8");
 
 const ym = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
@@ -77,9 +79,9 @@ const STATS_RE = /\n?<!-- (?:monthly|crpc)-stats (\{.*?\}) -->\s*$/s;
 const INCLUDED_RE = /\n?<!--\s*included:(.*?)-->\s*$/s;
 
 if (has("--status")) {
-  console.log(JSON.stringify({ config: conf, host: HOST, stateDir: STATE_DIR, uploaded: state.uploaded, merged: state.merged }, null, 2));
+  console.log(JSON.stringify({ config: conf, host: HOST, stateDir: STATE_DIR, uploaded: state.uploaded, merged: state.merged, issued: state.issued }, null, 2));
   const rd = path.join(STATE_DIR, "reports");
-  for (const mo of fs.existsSync(rd) ? fs.readdirSync(rd).sort() : []) console.log(`${mo}: ${fs.existsSync(reportPath(mo)) ? "作成済み" : "なし"}${state.uploaded[mo] ? `・端末の分を Box に置いた（${state.uploaded[mo]}）` : ""}${state.merged[mo] ? `・${conf.name}.md を置いた（${state.merged[mo].at}）` : ""}`);
+  for (const mo of fs.existsSync(rd) ? fs.readdirSync(rd).sort() : []) console.log(`${mo}: ${fs.existsSync(reportPath(mo)) ? "作成済み" : "なし"}${state.uploaded[mo] ? `・端末の分を Box に置いた（${state.uploaded[mo]}）` : ""}${state.merged[mo] ? `・${conf.name}.md を置いた（${state.merged[mo].at}）` : ""}${state.issued[mo] ? `・Issue で知らせた（${state.issued[mo]}）` : ""}`);
   process.exit(0);
 }
 
@@ -149,6 +151,7 @@ function generate() {
   fs.writeFileSync(statsPath(month), JSON.stringify(agg), "utf8");
   delete state.uploaded[month];
   delete state.merged[month];
+  delete state.issued[month];
   saveState();
   log(`報告を作りました：${rp}`);
 }
@@ -271,9 +274,32 @@ function upload() {
   }
 }
 
+// 3. 環境を整える人へ、端末の分の報告を GitHub の Issue で知らせる（profile.githubIssue があるときだけ）
+// 報告の「Harness の問題」を、環境を整える人がすぐ読めるようにするため。Box を読めない人にも届く。
+// githubIssue: { repo: "owner/name", assignee?: "login", labels?: ["..."] }。gh がログイン済みであること
+function issue() {
+  const gi = profile.githubIssue;
+  if (!gi || !gi.repo || has("--no-issue")) return;
+  const rd = path.join(STATE_DIR, "reports");
+  const pending = fs.existsSync(rd) ? fs.readdirSync(rd).filter((mo) => mo >= FIRST_MONTH && fs.existsSync(reportPath(mo)) && !state.issued[mo]).sort() : [];
+  for (const mo of pending) {
+    const title = `AI活用 月次報告 ${mo.slice(0, 4)}年${Number(mo.slice(5))}月 ${conf.name}（${HOST}）`;
+    const a = ["issue", "create", "--repo", gi.repo, "--title", title, "--body-file", reportPath(mo)];
+    if (gi.assignee) a.push("--assignee", gi.assignee);
+    for (const l of gi.labels || []) a.push("--label", l);
+    let r;
+    try { r = run(conf.gh || "gh", a); } catch (e) { r = { status: -1, stderr: String(e) }; }
+    if (r.status !== 0) { log(`${mo} の報告を Issue で知らせられませんでした（次の実行でやり直します）：${(r.stderr || "").trim().slice(0, 200)}`); continue; }
+    state.issued[mo] = (r.stdout || "").trim().split(/\s+/).pop();
+    saveState();
+    log(`${mo} の報告を Issue で知らせました：${state.issued[mo]}`);
+  }
+}
+
 try {
   generate();
   upload();
+  issue();
 } catch (e) {
   log(`失敗：${e && e.stack ? e.stack.split("\n")[0] : e}`);
   process.exit(1);
