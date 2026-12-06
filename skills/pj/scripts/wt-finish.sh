@@ -144,26 +144,46 @@ if ! (( dry_run )); then
 fi
 
 # 4. 片付け。統合が済んでいるので worktree を消しても成果は失われない。
+#    Orca の作業場（Mac・Windows とも）と Windows の worktree は、このセッションが終わってから裏で消す
+#    （wt-cleanup-later.sh）。Orca の作業場は Orca に消させないと Navigator に項目が残り、Orca に消させると
+#    このセッションの端末も閉じられるので、ここでは消せない。Windows は使用中のフォルダを消せない。
+orca_ws=0
+[[ "$WT_DIR" == "$HOME/orca/workspaces/"* ]] && orca_ws=1
 if (( keep )); then
   say ""
   say "--keep のため worktree は残す: ${WT_DIR/#$HOME/~}"
   say "後で片付けるときは本体で: git worktree remove ${WT_DIR/#$HOME/~} && git branch -d $branch"
-elif (( PJ_WIN )); then
+elif (( PJ_WIN || orca_ws )); then
   say ""
   pids="$(pj_live_pids_under "$WT_DIR" | tr '\n' ' ')"
+  cleanup="$(dirname "${BASH_SOURCE[0]}")/wt-cleanup-later.sh"
   if (( dry_run )); then
-    printf '  [dry-run] この worktree の claude（pid: %s）が終わった後に、裏で worktree とブランチを片付ける\n' "${pids:-なし}"
-  else
+    printf '  [dry-run] このセッションが終わった後に（claude の pid: %s）、裏で worktree とブランチを片付ける\n' "${pids:-なし}"
+  elif (( PJ_WIN )); then
     # Claude Code のシェルが終わっても止まらないよう、PowerShell の Start-Process で切り離して起動する。
     # bash は -l で起動し、git などの PATH を揃える
-    cleanup="$(dirname "${BASH_SOURCE[0]}")/wt-cleanup-later.sh"
     bash_exe="$(pj_win "$(command -v bash)")"
     arglist="-l \"$(pj_posix "$cleanup")\" \"$WT_DIR\" \"$MAIN_REPO\" \"$branch\" \"$default_branch\" $pids"
     powershell.exe -NoProfile -Command "Start-Process -WindowStyle Hidden -FilePath '$bash_exe' -ArgumentList '${arglist//\'/\'\'}'" \
       || die "片付けを裏で起動できなかった。後で本体から: git worktree remove ${WT_DIR/#$HOME/~}"
-    say "統合と push は済んだ。worktree とブランチは、この worktree の claude が終わった後に裏で片付ける"
-    say "（Windows では使用中のフォルダを消せないため。記録は ~/.cache/pj/wt-cleanup.log）"
-    say "claude を終える（/exit）か、窓や Orca のタブを閉じてよい"
+  else
+    # 新しいセッションとして切り離す。Orca が端末を閉じるときに止めるプロセスの中に入らないようにする
+    # shellcheck disable=SC2086  # pids は空白区切りの pid の並びで、1つずつ引数にする
+    python3 - "$cleanup" "$WT_DIR" "$MAIN_REPO" "$branch" "$default_branch" $pids <<'PY' \
+      || die "片付けを裏で起動できなかった。後で本体から: git worktree remove ${WT_DIR/#$HOME/~}"
+import os, subprocess, sys
+subprocess.Popen(["bash", "-l", *sys.argv[1:]], cwd=os.path.expanduser("~"), start_new_session=True,
+                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+PY
+  fi
+  if ! (( dry_run )); then
+    say "統合と push は済んだ。worktree とブランチは、このセッションが終わった後に裏で片付ける"
+    if (( orca_ws )); then
+      say "（返答が終わって2分たつと、この作業場の端末を閉じて Navigator から外す。記録は ~/.cache/pj/wt-cleanup.log）"
+    else
+      say "（Windows では使用中のフォルダを消せないため。記録は ~/.cache/pj/wt-cleanup.log）"
+      say "claude を終える（/exit）か、窓を閉じてよい"
+    fi
   fi
 else
   say ""

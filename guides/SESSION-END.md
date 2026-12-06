@@ -109,4 +109,4 @@ cwd が `.claude/worktrees/<名前>/` 配下（pj が本体の埋まっている
 
 - 他の Step は通常どおり
 
-統合が終わると cwd（worktree）は消えるため、そのウィンドウはそれ以上使えない。閉じてよい。Orca の画面からは作業場が次の更新で消える。Windows では使用中のフォルダを消せないので、`wt-finish.sh` は統合と push までを行い、worktree の片付けはその claude が終わった後に裏で行う（`~/.claude/skills/pj/README.md`「9. Windows」）。Step 6 まで済ませたら、claude を終えるよう伝える
+統合が終わると worktree とブランチは片付けられる。Orca の作業場は、このセッションの返答が終わって2分たつと裏で端末が閉じられ、Navigator から外れる（最後の返答はその間に読む。また何か言えば、その返答が終わるまで待つ）。Mac の pj の worktree はその場で消えるので、そのウィンドウは閉じてよい。Windows の pj の worktree は、その claude が終わった後に裏で消える（`~/.claude/skills/pj/README.md`「4. Orca で開く」「9. Windows」）。Step 6 まで済ませたら、Orca の作業場では何もしなくてよいこと、それ以外では claude を終えてよいことを伝える

@@ -102,10 +102,20 @@ PY
   lsof -a -d cwd -p "$pids" -Fn 2>/dev/null | sed -n 's/^n//p'
 }
 
-# 稼働中の claude の pid のうち、作業フォルダが <dir> の中にあるもの（Windows だけ。wt-finish.sh の
-# 遅らせた片付けが、そのセッションの終わりを待つのに使う）
+# 稼働中の claude の pid のうち、作業フォルダが <dir> の中にあるもの（wt-finish.sh の遅らせた片付けが、
+# そのセッションの終わりを待つのに使う）
 pj_live_pids_under() {
-  (( PJ_WIN )) || return 0
+  if ! (( PJ_WIN )); then
+    # 拾い方は pj_live_cwds と同じ（pgrep を使わない理由もそこ）
+    local pids
+    pids="$(ps -Ao pid=,comm= 2>/dev/null \
+      | awk '{ pid=$1; $1=""; sub(/^ +/,""); n=$0; sub(/.*\//,"",n); if (n=="claude") print pid }' \
+      | tr '\n' ',' | sed 's/,$//')"
+    [[ -n "$pids" ]] || return 0
+    lsof -a -d cwd -p "$pids" -Fpn 2>/dev/null \
+      | awk -v dir="${1%/}" '/^p/ { p=substr($0,2) } /^n/ { n=substr($0,2); if (n==dir || index(n, dir "/")==1) print p }'
+    return 0
+  fi
   local d="$HOME/.claude/sessions" dir
   dir="$(pj_win "$1")"
   [[ -d "$d" ]] || return 0

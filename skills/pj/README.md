@@ -14,7 +14,7 @@
 - `scripts/pj-platform.sh`：Mac と Windows の差をまとめた部品。ほかの bash のスクリプトが読み込む（9章）
 - `scripts/pj-worktree.sh`：新しい窓で開くときに、本体が埋まっていれば worktree へ振り替える。空のまま残った worktree を回収する
 - `scripts/wt-finish.sh`：worktree（pj のもの・Orca の作業場）の成果を既定ブランチへ統合し、片付ける
-- `scripts/wt-cleanup-later.sh`：Windows で、worktree の中の claude が終わってから片付ける（9章）
+- `scripts/wt-cleanup-later.sh`：Orca の作業場と Windows の worktree を、セッションが終わってから裏で片付ける（4章・9章）
 - `scripts/pj-router.py`：判定の本体（`route`）と、開いた先へ渡す依頼文を作る `request`
 - `scripts/pj-recommend.py`：索引・カタログ・プロジェクト一覧の単一情報源（`index`・`catalog`・`list`・`--suggest-frontmatter`）
 - `scripts/pj-ngram.py`：文字N-gram の類似度。単体でも叩ける
@@ -97,7 +97,7 @@ related: [紛らわしい近傍プロジェクトの relpath]
 ## 4. Orca で開く
 
 - `pj-open.sh` は、Orca に届くか（`orca status`）を確かめてから `pj-orca.sh` を呼ぶ。届かない、または作業場を作れなかったときは iTerm2 で開く。環境変数 `PJ_LAUNCHER=iterm` を置くと Orca を使わない
-- 作業場は毎回新しく作る（名前は `<フォルダ名>-<月日-時分秒>`）。本体が空いていれば本体で開く `pj-worktree.sh` の振り替えは使わない。終えるときは `wt-finish.sh` が統合して作業場を消す
+- 作業場は毎回新しく作る（名前は `<フォルダ名>-<月日-時分秒>`）。本体が空いていれば本体で開く `pj-worktree.sh` の振り替えは使わない。終えるときは `wt-finish.sh` が統合し、作業場は `wt-cleanup-later.sh` が裏で Navigator から外す。git でフォルダを消すだけでは Navigator の項目が残り、Orca に消させるとその作業場の端末も閉じられて呼んだ claude も止まるので、セッションの返答が終わって2分たってから、端末の外のプロセスが端末を閉じて `orca worktree rm` を呼ぶ（Mac・Windows とも。待ち方と確かめ直しはスクリプトの冒頭）
 - リポジトリの最上位なら Orca のエージェント起動（`orca worktree create --agent`）を使う。下位フォルダなら、作業場を作ってから端末で `cd <下位フォルダ> && claude` を実行し、そこの `AGENTS.md` を最初から読ませる。Orca のエージェント起動は作業場の最上位でしか始められないため
 - 作業場の基点は、ローカルの既定ブランチと origin のどちらが他方を含むかで選ぶ。Orca の既定は origin（作る前に Orca が fetch する）で、ローカルにしか無いコミット（push 前、または同期が止まって push できないもの）が作業場に入らない。判定はローカルの参照だけで行い、fetch はしない（`pj-worktree.sh` と同じく速度のため）
   - ローカルが進んでいるだけなら、ローカルを基点にする（`--base-branch`）。何も失わない
@@ -157,4 +157,4 @@ related: [紛らわしい近傍プロジェクトの relpath]
 - 受け継いだ変数：`.ps1` は、今のセッションから受け継いだ `CLAUDE_*`・`AI_AGENT` を外してから claude を起動する。Windows の窓と Orca は起動元の環境を受け継ぐので、Claude Code の中から開くと `CLAUDE_CODE_CHILD_SESSION` が残り、開いた先が子のセッション扱いになって記録を残さない（2026-11-04 に「Transcript saving is off」で確認）。利用者やマシンの環境変数に置いた `CLAUDE_*` は外さない
 - 稼働中のセッション：Git Bash の `ps` は MSYS のプロセスしか見えず、`lsof` も無い。Claude Code が稼働中のセッションを作業フォルダごと書く `~/.claude/sessions/<pid>.json` を読み、`tasklist` でまだ動いている pid に絞る
 - パスの形：git は `C:/…`、`$HOME` は `/c/…` を返すので、比べる前に `cygpath` で揃える。Python の標準出力は既定で cp932・CRLF になり、bash が日本語と行末を読み違えるので、UTF-8・LF に揃える
-- 片付け：動いているプロセスの作業フォルダは消せない。`wt-finish.sh` は統合と push までを行い、worktree とブランチの片付けは `wt-cleanup-later.sh` を切り離して起動して任せる。それは最初に worktree の外（`$HOME`）へ移り（起動元の作業フォルダを受け継ぐので、移らないと自分で掴んだフォルダを消せない）、起動元の Orca の端末を示す環境変数（`ORCA_TERMINAL_HANDLE` 等）を外し（残すと `orca worktree rm` が「呼び出し元の端末が消す作業場にある」と断り、作業場が Navigator に残る）、worktree の中の claude がすべて終わるのを待ち（最長24時間）、未コミットも origin に無いコミットも無いことを確かめ直してから消す。Orca の作業場は Orca に消させ（端末のシェルも止まる）、1回目で消えなければ間を置いてやり直す。記録は `~/.cache/pj/wt-cleanup.log`
+- 片付け：動いているプロセスの作業フォルダは消せない。`wt-finish.sh` は統合と push までを行い、worktree とブランチの片付けは `wt-cleanup-later.sh` を切り離して起動して任せる。それは最初に worktree の外（`$HOME`）へ移り（起動元の作業フォルダを受け継ぐので、移らないと自分で掴んだフォルダを消せない）、起動元の Orca の端末を示す環境変数（`ORCA_TERMINAL_HANDLE` 等）を外し（残すと `orca worktree rm` が「呼び出し元の端末が消す作業場にある」と断り、作業場が Navigator に残る）、セッションが終わるのを待ち（最長24時間）、未コミットも origin に無いコミットも無いことを確かめ直してから消す。Orca の作業場は4章のとおり Orca に消させ、「open in another program」で失敗したら（止めたプロセスがフォルダを手放すまでに間がある）10秒おいてやり直す。記録は `~/.cache/pj/wt-cleanup.log`

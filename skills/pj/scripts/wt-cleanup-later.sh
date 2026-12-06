@@ -1,21 +1,31 @@
 #!/usr/bin/env bash
-# wt-cleanup-later.sh — Windows で wt-finish.sh が裏で起動する、遅らせた片付け。
+# wt-cleanup-later.sh — wt-finish.sh が裏で起動する、遅らせた片付け。
 #
 #   bash wt-cleanup-later.sh <worktree> <本体> <ブランチ> <既定ブランチ> [<待つ pid>...]
 #
-# Windows では動いているプロセスの作業フォルダを消せない。wt-finish.sh を呼んだ claude 自身と、
-# Orca の端末のシェルが worktree の中に居るので、統合と push の直後には消せない。そこで、
-# worktree の中の claude（<待つ pid>）がすべて終わるのを待ってから片付ける。
+# 使う場面は2つ。
+# - Orca の作業場（~/orca/workspaces/ の下。Mac・Windows とも）：git でフォルダを消しても Orca の
+#   Navigator の項目は残る（中身の空のフォルダが一覧に残った）。Orca に消させるには、その作業場の
+#   端末を閉じてから orca worktree rm を呼ぶ。ただ、wt-finish.sh を呼んだ claude はその端末の中に居るので、
+#   その場で閉じると自分も止まる。そこで、セッションが終わるのを待ってから、端末の外のこのプロセスで消す
+# - Windows の pj の worktree（.claude/worktrees/ の下）：動いているプロセスの作業フォルダは消せないので、
+#   worktree の中の claude（<待つ pid>）が終わってから git で消す
+#
+# セッションの終わりは2通りで見る。<待つ pid> の claude がすべて終わったとき（Windows）か、Orca が
+# その作業場のエージェントをすべて「done／idle」と報告したまま QUIET_SECS 続いたとき。Orca ではセッションを
+# 終えても端末のタブは開いたままで claude が終わらないので、後者が無いと片付けが始まらない（2026-12-06、
+# wt-cleanup.log の「24時間待っても claude が終わらない」）。QUIET_SECS は、最後の返答を読む間を残すため。
 #
 # 待っている間にその worktree で作業が続いた場合に備え、消す直前にもう一度確かめる。未コミットの
 # 変更か、origin/<既定ブランチ> に無いコミットがあれば、何も消さずに終わる（統合されていない作業を
-# 落とさない）。Orca の作業場（~/orca/workspaces/ の下）は Orca に消させ（端末のシェルも止まる）、
-# pj の worktree（.claude/worktrees/ の下）は git で消す。
+# 落とさない）。
 #
 # 記録は ~/.cache/pj/wt-cleanup.log に1行ずつ足す。待つのは最長24時間。
 set -uo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/pj-platform.sh"
+
+QUIET_SECS="${PJ_WT_QUIET_SECS:-120}"   # 試すときだけ環境変数で縮める
 
 wt="$(pj_posix "${1:?worktree}")" main="$(pj_posix "${2:?本体}")" branch="${3:?ブランチ}" default_branch="${4:?既定ブランチ}"
 shift 4
@@ -37,17 +47,69 @@ note() { printf '%s %s %s\n' "$(date '+%F %T')" "${wt/#$HOME/~}" "$*" >> "$log";
 
 alive() {  # 渡した pid のうち、まだ動いているものがあれば 0
   local p list
-  list="$(tasklist.exe //FO CSV //NH 2>/dev/null | cut -d, -f2 | tr -cd '0-9\n')"
-  for p in "$@"; do grep -qx "$p" <<< "$list" && return 0; done
+  if (( PJ_WIN )); then
+    list="$(tasklist.exe //FO CSV //NH 2>/dev/null | cut -d, -f2 | tr -cd '0-9\n')"
+    for p in "$@"; do grep -qx "$p" <<< "$list" && return 0; done
+  else
+    for p in "$@"; do kill -0 "$p" 2>/dev/null && return 0; done
+  fi
   return 1
 }
 
+# Orca の作業場で、Orca が動いていれば Orca に消させる
+orca="" wt_sel="path:$(pj_win "$wt")"
+if [[ "$wt" == "$HOME/orca/workspaces/"* ]] && orca="$(pj_find_orca)" && [[ -n "$orca" ]] \
+   && "$orca" status --json 2>/dev/null | grep -q '"reachable": true'; then
+  :
+else
+  orca=""
+fi
+
+# Orca から見たその作業場の状態を1語で出す：gone（Orca に無い）／none（エージェントが居ない）／
+# quiet（エージェントがすべて done・idle）／busy（それ以外。作業中・許可待ち・質問への回答待ち）／error（Orca に聞けない）
+orca_state() {
+  "$orca" worktree ps --json 2>/dev/null | python3 -c '
+import json, sys
+def norm(p): return p.replace("\\", "/").rstrip("/").lower()
+try:
+    d = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+    ws = d["result"]["worktrees"]
+except Exception:
+    print("error"); sys.exit()
+me = [w for w in ws if norm(w.get("path") or "") == norm(sys.argv[1])]
+if not me:
+    print("gone"); sys.exit()
+states = [a.get("state") for a in me[0].get("agents") or []]
+print("none" if not states else "quiet" if all(s in ("done", "idle") for s in states) else "busy")
+' "$(pj_win "$wt")"
+}
+
 deadline=$(( $(date +%s) + 86400 ))
-while (( $# )) && alive "$@"; do
-  (( $(date +%s) < deadline )) || { note "24時間待っても claude が終わらないので片付けない"; exit 0; }
+quiet_since=0
+while :; do
+  now=$(date +%s)
+  (( now < deadline )) || { note "24時間待ってもセッションが終わらないので片付けない"; exit 0; }
+  if (( $# )) && ! alive "$@"; then
+    sleep 3   # 終わった claude の後始末（記録の書き出し）を待つ
+    break
+  fi
+  if [[ -n "$orca" ]]; then
+    st="$(orca_state)"
+    # エージェントが居ないと報告されても、待つ claude が動いていれば Orca が見失っただけかもしれない。
+    # 作業中のセッションの端末を閉じないよう、その claude が終わるのを待つ
+    [[ "$st" == none ]] && (( $# )) && st=busy
+    case "$st" in
+      gone) break ;;
+      quiet|none)
+        (( quiet_since )) || quiet_since=$now
+        (( now - quiet_since >= QUIET_SECS )) && break ;;
+      *) quiet_since=0 ;;
+    esac
+  elif ! (( $# )); then
+    break
+  fi
   sleep 5
 done
-sleep 3   # 終わった claude の後始末（記録の書き出し）を待つ
 
 [[ -d "$wt" ]] || { note "既に無い"; exit 0; }
 if [[ -n "$(git -C "$wt" status --porcelain 2>/dev/null)" ]]; then
@@ -58,21 +120,25 @@ if [[ -n "$(git -C "$wt" log --oneline "origin/$default_branch..HEAD" 2>/dev/nul
   note "origin/$default_branch に無いコミットがあるので片付けない"; exit 0
 fi
 
-if [[ "$wt" == "$HOME/orca/workspaces/"* ]] && orca="$(pj_find_orca)" && [[ -n "$orca" ]] \
-   && "$orca" status --json 2>/dev/null | grep -q '"reachable": true'; then
-  # 1回目は、Orca が止めた端末のシェルがまだフォルダを掴んでいて失敗することがある（2026-11-04 実測。
-  # 中のファイルは消え、空のフォルダが残る）。間を置いて数回までやり直す
+if [[ -n "$orca" && "$(orca_state)" != "gone" ]]; then
+  # 端末を閉じてから消す（端末が残っていると orca worktree rm は止まったことを確かめられず断る）。
+  # --force は使わない（未コミットのファイルを黙って捨て、端末が止まったことの確かめも飛ばすため）
+  "$orca" terminal close --worktree "$wt_sel" --all --json >/dev/null 2>&1 || true
+  sleep 5
+  # Windows では、止めたプロセスがフォルダを手放すまでに間があり、その間は「open in another program」で
+  # 失敗する（中のファイルの一部が消えて残る）。そのときだけ10秒おいてやり直す
   ok=0 err=""
-  for t in 1 2 3 4 5; do
-    out="$("$orca" worktree rm --worktree "path:$(pj_win "$wt")" --force --json 2>&1)"
-    if grep -q '"removed": true' <<< "$out"; then
+  for t in 1 2 3 4 5 6; do
+    out="$("$orca" worktree rm --worktree "$wt_sel" --json 2>&1)"
+    if grep -q '"removed": *true' <<< "$out"; then
       ok=1; break
     fi
     # 断られた理由を記録に残す（理由が見えないと、次に同じ失敗が続いても原因を辿れない）
     err="$(grep -m1 -o '"code": *"[^"]*"' <<< "$out" | sed 's/.*"\([^"]*\)"$/\1/')"
-    sleep $(( t * 3 ))
+    grep -q 'open in another program' <<< "$out" || break
+    sleep 10
   done
-  (( ok )) || { note "Orca が作業場を消せなかった（5回。最後の理由: ${err:-不明}）"; exit 0; }
+  (( ok )) || { note "Orca が作業場を消せなかった（${t}回。最後の理由: ${err:-不明}）"; exit 0; }
   note "Orca の作業場を消した"
 else
   git -C "$main" worktree remove "$wt" >/dev/null 2>&1 || { note "git worktree remove が失敗した"; exit 0; }
