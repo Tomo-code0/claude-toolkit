@@ -23,6 +23,14 @@ shift 4
 # 受け継ぐ。そのままでは自分が掴んだフォルダを消せず、Orca の作業場は毎回「削除に失敗しました」に
 # なる（2026-11-29、311C4W991 の記録で16回中16回失敗）。最初に worktree の外へ出る
 cd "$HOME" || cd /
+# 同じく、起動元の Orca の端末の環境変数（どの端末・タブ・作業場から呼んだか）も受け継ぐ。orca worktree rm は
+# 呼び出し元の端末が消す作業場に属していると、自分を止めることになるとして何も消さずに断る
+# （caller_terminal_in_target_workspace）。claude が終わっても Orca の端末のシェルは残るので、毎回断られ、
+# 作業場が Navigator に残った（2026-12-06、wt-cleanup.log の「消せなかった（5回）」の原因。Orca 1.4.291 の
+# out/cli/workspaces/worktree-removal-caller-terminal-refusal.js で確認）。この片付けはどの端末の命令でもないので、
+# 呼び出し元を示す変数を外す。Orca への接続に使う変数（ORCA_USER_DATA_PATH・ORCA_RUNTIME_SOURCE_* 等）は残す
+unset ORCA_TERMINAL_HANDLE ORCA_PANE_KEY ORCA_TAB_ID ORCA_WORKTREE_ID ORCA_WORKSPACE_ID \
+      ORCA_AGENT_PANE ORCA_AGENT_LAUNCH ORCA_AGENT_LAUNCH_TOKEN ORCA_AGENT_SESSION_ID
 log="$HOME/.cache/pj/wt-cleanup.log"
 mkdir -p "$(dirname "$log")"
 note() { printf '%s %s %s\n' "$(date '+%F %T')" "${wt/#$HOME/~}" "$*" >> "$log"; }
@@ -54,14 +62,17 @@ if [[ "$wt" == "$HOME/orca/workspaces/"* ]] && orca="$(pj_find_orca)" && [[ -n "
    && "$orca" status --json 2>/dev/null | grep -q '"reachable": true'; then
   # 1回目は、Orca が止めた端末のシェルがまだフォルダを掴んでいて失敗することがある（2026-11-04 実測。
   # 中のファイルは消え、空のフォルダが残る）。間を置いて数回までやり直す
-  ok=0
+  ok=0 err=""
   for t in 1 2 3 4 5; do
-    if "$orca" worktree rm --worktree "path:$(pj_win "$wt")" --force --json 2>/dev/null | grep -q '"removed": true'; then
+    out="$("$orca" worktree rm --worktree "path:$(pj_win "$wt")" --force --json 2>&1)"
+    if grep -q '"removed": true' <<< "$out"; then
       ok=1; break
     fi
+    # 断られた理由を記録に残す（理由が見えないと、次に同じ失敗が続いても原因を辿れない）
+    err="$(grep -m1 -o '"code": *"[^"]*"' <<< "$out" | sed 's/.*"\([^"]*\)"$/\1/')"
     sleep $(( t * 3 ))
   done
-  (( ok )) || { note "Orca が作業場を消せなかった（5回）"; exit 0; }
+  (( ok )) || { note "Orca が作業場を消せなかった（5回。最後の理由: ${err:-不明}）"; exit 0; }
   note "Orca の作業場を消した"
 else
   git -C "$main" worktree remove "$wt" >/dev/null 2>&1 || { note "git worktree remove が失敗した"; exit 0; }
