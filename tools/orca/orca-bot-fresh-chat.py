@@ -2,14 +2,17 @@
 """orca-bot-fresh-chat.py
 
 この端末の Orca の bot の Home Chat を、IDLE_MIN 分動きが無ければ新しくする（orca bot new-chat）。
-LaunchAgent（com.saito.orca-bot-fresh-chat）から INTERVAL 秒おきに呼ぶ。bot に頼まず CLI で直接切り替えるので、
-トークンは使わない。決めた理由は bots.md の10節。
+Mac は LaunchAgent（com.saito.orca-bot-fresh-chat）、Windows はタスクスケジューラのタスク（orca-bot-fresh-chat）から
+INTERVAL 秒おきに呼ぶ。bot に頼まず CLI で直接切り替えるので、トークンは使わない。決めた理由は bots.md の10節。
 
-使い方:
-  python3 <このフォルダ>/orca-bot-fresh-chat.py              本番（launchd が呼ぶ）
+使い方（Windows は python3 を py -3 に読み替える）:
+  python3 <このフォルダ>/orca-bot-fresh-chat.py              本番（launchd・タスクスケジューラが呼ぶ）
   python3 <このフォルダ>/orca-bot-fresh-chat.py --dry-run    各 bot の状態と、することを出すだけ
-  python3 <このフォルダ>/orca-bot-fresh-chat.py --install    LaunchAgent を登録する（冪等）
+  python3 <このフォルダ>/orca-bot-fresh-chat.py --install    定期実行を登録する（冪等）
   python3 <このフォルダ>/orca-bot-fresh-chat.py --uninstall  登録を外す
+
+Windows の登録はログオン中だけ動くタスクで、pythonw で起動し、orca も窓を出さずに呼ぶ（10分おきに窓が開かないように）。
+ノート型で電池のときも動かす。orca の出力は UTF-8 で読む（既定の cp932 で読むと日本語で落ちる。2026-12-06、311C4W991）。
 
 新しくする条件（すべて満たすとき）:
   - この端末に置いた bot（orca bot list で server の付かないもの）で、止めていない
@@ -22,6 +25,8 @@ import json, os, shutil, subprocess, sys, time
 from datetime import datetime
 
 LABEL = 'com.saito.orca-bot-fresh-chat'
+TASK = 'orca-bot-fresh-chat'   # Windows のタスクの名前
+WIN = os.name == 'nt'
 IDLE_MIN = 60     # Claude Code が頼むキャッシュの寿命（1時間）。これを過ぎると次の依頼で文脈全体を書き直すことになる
 INTERVAL = 600    # 確かめる間隔（秒）。新しくなるのは最後の動きから 60〜70 分の間
 STATE = os.path.expanduser('~/.local/state/orca-bot-fresh-chat')
@@ -30,7 +35,8 @@ SELF = os.path.abspath(__file__)
 # launchd の PATH には入っていないので、Homebrew・管理者権限なしで入れた場合（orca-install-user.sh）の置き場も探す
 ORCA = shutil.which('orca') or next((p for p in map(os.path.expanduser, (
     '/opt/homebrew/bin/orca', '~/.local/bin/orca', '/Applications/Orca.app/Contents/Resources/bin/orca',
-    '~/Applications/Orca.app/Contents/Resources/bin/orca')) if os.path.exists(p)), 'orca')
+    '~/Applications/Orca.app/Contents/Resources/bin/orca',
+    '~/AppData/Local/Programs/orca/resources/bin/orca.exe')) if os.path.exists(p)), 'orca')
 
 
 def log(msg, dry):
@@ -44,7 +50,8 @@ def log(msg, dry):
 
 
 def orca(*args):
-    r = subprocess.run([ORCA, *args, '--json'], capture_output=True, text=True, timeout=60)
+    r = subprocess.run([ORCA, *args, '--json'], capture_output=True, text=True, encoding='utf-8', errors='replace',
+                       timeout=60, creationflags=subprocess.CREATE_NO_WINDOW if WIN else 0)
     if r.returncode != 0:
         raise RuntimeError(f'orca {" ".join(args)}: {(r.stderr or r.stdout).strip()[:200]}')
     return json.loads(r.stdout)['result']
@@ -86,7 +93,25 @@ def run(dry):
             log(f'{b["name"]}: 失敗: {e}', dry)
 
 
+def install_windows():
+    # pythonw は窓を出さない。無ければ（ストア版など）python で動かす
+    pyw = os.path.join(os.path.dirname(sys.executable), 'pythonw.exe')
+    exe = pyw if os.path.exists(pyw) else sys.executable
+    os.makedirs(STATE, exist_ok=True)
+    ps = f'''$ErrorActionPreference = 'Stop'
+$a = New-ScheduledTaskAction -Execute '{exe}' -Argument '"{SELF}"'
+$t = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Seconds {INTERVAL})
+$s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
+$p = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\\$env:USERNAME" -LogonType Interactive -RunLevel Limited
+Register-ScheduledTask -TaskName '{TASK}' -Action $a -Trigger $t -Settings $s -Principal $p -Force | Out-Null
+'''
+    subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-Command', ps], check=True)
+    print(f'登録: タスク {TASK}（{INTERVAL} 秒おき。Home Chat が {IDLE_MIN} 分動かなければ新しくする。ログ {LOG}）')
+
+
 def install():
+    if WIN:
+        return install_windows()
     plist = os.path.expanduser(f'~/Library/LaunchAgents/{LABEL}.plist')
     os.makedirs(os.path.dirname(plist), exist_ok=True)
     os.makedirs(STATE, exist_ok=True)
@@ -118,6 +143,9 @@ if __name__ == '__main__':
     arg = sys.argv[1] if len(sys.argv) > 1 else ''
     if arg == '--install':
         install()
+    elif arg == '--uninstall' and WIN:
+        subprocess.run(['schtasks', '/Delete', '/TN', TASK, '/F'], capture_output=True)
+        print(f'外した: タスク {TASK}')
     elif arg == '--uninstall':
         subprocess.run(['launchctl', 'bootout', f'gui/{os.getuid()}/{LABEL}'], capture_output=True)
         plist = os.path.expanduser(f'~/Library/LaunchAgents/{LABEL}.plist')

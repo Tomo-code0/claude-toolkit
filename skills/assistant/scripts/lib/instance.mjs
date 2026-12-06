@@ -18,6 +18,7 @@
  * DEFAULTS に足す（使い手が設定を直さなくても改良が届くように）。既定値を置けない項目は need() で
  * 起動時に名前を出して止める。
  */
+import './win-exit.mjs'; // Windows で fetch の後の process.exit が 127 で落ちるのを避ける（同ファイルの冒頭）
 import { readFileSync, existsSync } from 'fs';
 import { execFileSync } from 'child_process';
 import { homedir } from 'os';
