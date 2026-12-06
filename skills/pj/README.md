@@ -155,6 +155,6 @@ related: [紛らわしい近傍プロジェクトの relpath]
 
 - 窓：Windows Terminal の新しい窓で、起動用の `.ps1` を PowerShell に実行させる。Orca の作業場でも、端末で同じ `.ps1` を実行する（Orca のエージェント起動は使わない）。依頼文と作業フォルダはコマンドの文字列にも引数にも埋め込まず、`.ps1` がファイルから読む。Git Bash からネイティブの exe へ渡す引数は、非 ASCII が崩れることがあるため
 - 受け継いだ変数：`.ps1` は、今のセッションから受け継いだ `CLAUDE_*`・`AI_AGENT` を外してから claude を起動する。Windows の窓と Orca は起動元の環境を受け継ぐので、Claude Code の中から開くと `CLAUDE_CODE_CHILD_SESSION` が残り、開いた先が子のセッション扱いになって記録を残さない（2026-11-04 に「Transcript saving is off」で確認）。利用者やマシンの環境変数に置いた `CLAUDE_*` は外さない
-- 稼働中のセッション：Git Bash の `ps` は MSYS のプロセスしか見えず、`lsof` も無い。Claude Code が稼働中のセッションを作業フォルダごと書く `~/.claude/sessions/<pid>.json` を読み、`tasklist` でまだ動いている pid に絞る
+- 稼働中のセッション：Git Bash の `ps` は MSYS のプロセスしか見えず、`lsof` も無い。Claude Code が稼働中のセッションを作業フォルダごと書く `<設定フォルダ>/sessions/<pid>.json` を読み（設定フォルダは `~/.claude`、`CLAUDE_CONFIG_DIR`、Orca が起動する claude の `%APPDATA%/orca/claude-profiles/*/home` の3か所を見る）、`tasklist` でまだ動いている pid に絞る
 - パスの形：git は `C:/…`、`$HOME` は `/c/…` を返すので、比べる前に `cygpath` で揃える。Python の標準出力は既定で cp932・CRLF になり、bash が日本語と行末を読み違えるので、UTF-8・LF に揃える
 - 片付け：動いているプロセスの作業フォルダは消せない。`wt-finish.sh` は統合と push までを行い、worktree とブランチの片付けは `wt-cleanup-later.sh` を切り離して起動して任せる。それは最初に worktree の外（`$HOME`）へ移り（起動元の作業フォルダを受け継ぐので、移らないと自分で掴んだフォルダを消せない）、起動元の Orca の端末を示す環境変数（`ORCA_TERMINAL_HANDLE` 等）を外し（残すと `orca worktree rm` が「呼び出し元の端末が消す作業場にある」と断り、作業場が Navigator に残る）、セッションが終わるのを待ち（最長24時間）、未コミットも origin に無いコミットも無いことを確かめ直してから消す。Orca の作業場は4章のとおり Orca に消させ、「open in another program」で失敗したら（止めたプロセスがフォルダを手放すまでに間がある）10秒おいてやり直す。記録は `~/.cache/pj/wt-cleanup.log`

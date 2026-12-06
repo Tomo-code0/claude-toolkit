@@ -14,8 +14,8 @@
 #
 # Windows の作り（2026-11-04、311C4W991 で検証）:
 # - 稼働中のセッションは ps と lsof では取れない（Git Bash の ps は MSYS のプロセスしか見えず、
-#   lsof は無い）。Claude Code は稼働中のセッションを ~/.claude/sessions/<pid>.json に作業フォルダ
-#   ごと書くので、それを読み、tasklist でまだ生きている pid に絞る
+#   lsof は無い）。Claude Code は稼働中のセッションを <設定フォルダ>/sessions/<pid>.json に作業フォルダ
+#   ごと書くので、それを読み、tasklist でまだ生きている pid に絞る（pj__win_sessions）
 # - Python の標準出力は既定で cp932 になり、日本語が化ける。PYTHONUTF8=1 を立てて UTF-8 にする
 
 PJ_WIN=0
@@ -69,25 +69,50 @@ pj_find_orca() {
   printf '%s\n' "$c"
 }
 
-pj_live_cwds() {
-  if (( PJ_WIN )); then
-    local d="$HOME/.claude/sessions"
-    [[ -d "$d" ]] || return 0
-    # tasklist の CSV の2列目が pid。生きている pid の記録だけを読む
-    tasklist.exe //FO CSV //NH 2>/dev/null | cut -d, -f2 | tr -cd '0-9\n' > "${TMPDIR:-/tmp}/pj-live-pids.$$" || return 0
-    python3 - "$d" "${TMPDIR:-/tmp}/pj-live-pids.$$" <<'PY' | while IFS= read -r c; do pj_posix "$c"; done
+# Windows で、稼働中の claude のセッションの記録（<pid>.json。pid と作業フォルダを持つ）を読み、
+# tasklist でまだ生きている pid の分だけを出す。mode が cwds なら作業フォルダ、pids なら作業フォルダが
+# <dir> の中にある pid を1行1件で出す。
+# 記録は claude の設定フォルダの sessions/ に書かれる。既定は ~/.claude だが、CLAUDE_CONFIG_DIR で別の
+# フォルダを使う claude もある。Orca が起動する claude は Orca のプロファイル
+# （%APPDATA%\orca\claude-profiles\<id>\home）を使うので、~/.claude/sessions だけを見ると Orca の作業場の
+# claude を1つも拾えない（2026-12-07、wt-finish.sh の dry-run で「claude の pid: なし」）。そこで3か所を見る
+pj__win_sessions() {
+  local mode="$1" root="${2:-}" d dirs=()
+  for d in "$HOME/.claude" "${CLAUDE_CONFIG_DIR:-}" "${APPDATA:+$(pj_posix "$APPDATA")/orca/claude-profiles}"/*/home; do
+    [[ -n "$d" && -d "$(pj_posix "$d")/sessions" ]] && dirs+=("$(pj_win "$(pj_posix "$d")/sessions")")
+  done
+  (( ${#dirs[@]} )) || return 0
+  tasklist.exe //FO CSV //NH 2>/dev/null | cut -d, -f2 | tr -cd '0-9\n' > "${TMPDIR:-/tmp}/pj-live-pids.$$" || return 0
+  python3 - "$mode" "${TMPDIR:-/tmp}/pj-live-pids.$$" "$(pj_win "$root")" "${dirs[@]}" <<'PY'
 import glob, json, os, sys
 sys.stdout.reconfigure(encoding="utf-8", newline="\n")
-alive = set(open(sys.argv[2], encoding="ascii", errors="ignore").read().split())
-for f in glob.glob(os.path.join(sys.argv[1], "*.json")):
-    try:
-        s = json.load(open(f, encoding="utf-8"))
-    except Exception:
-        continue
-    if str(s.get("pid")) in alive and s.get("cwd"):
-        print(s["cwd"].replace(os.sep, "/"))
+mode, alive_file, root = sys.argv[1:4]
+alive = set(open(alive_file, encoding="ascii", errors="ignore").read().split())
+root = os.path.normcase(os.path.normpath(root)) if root else ""
+seen = set()
+for d in sys.argv[4:]:
+    for f in glob.glob(os.path.join(d, "*.json")):
+        try:
+            s = json.load(open(f, encoding="utf-8"))
+        except Exception:
+            continue
+        pid, cwd = str(s.get("pid")), s.get("cwd") or ""
+        if pid not in alive or not cwd or pid in seen:
+            continue
+        seen.add(pid)
+        if mode == "cwds":
+            print(cwd.replace(os.sep, "/"))
+        else:
+            c = os.path.normcase(os.path.normpath(cwd))
+            if c == root or c.startswith(root + os.sep):
+                print(pid)
 PY
-    rm -f "${TMPDIR:-/tmp}/pj-live-pids.$$"
+  rm -f "${TMPDIR:-/tmp}/pj-live-pids.$$"
+}
+
+pj_live_cwds() {
+  if (( PJ_WIN )); then
+    pj__win_sessions cwds | while IFS= read -r c; do pj_posix "$c"; done
     return 0
   fi
   # `pgrep -x claude` は使わない。取りこぼす（2026-09-02 の実測で、稼働中の
@@ -116,25 +141,7 @@ pj_live_pids_under() {
       | awk -v dir="${1%/}" '/^p/ { p=substr($0,2) } /^n/ { n=substr($0,2); if (n==dir || index(n, dir "/")==1) print p }'
     return 0
   fi
-  local d="$HOME/.claude/sessions" dir
-  dir="$(pj_win "$1")"
-  [[ -d "$d" ]] || return 0
-  tasklist.exe //FO CSV //NH 2>/dev/null | cut -d, -f2 | tr -cd '0-9\n' > "${TMPDIR:-/tmp}/pj-live-pids.$$" || return 0
-  python3 - "$d" "${TMPDIR:-/tmp}/pj-live-pids.$$" "$dir" <<'PY'
-import glob, json, os, sys
-sys.stdout.reconfigure(encoding="utf-8", newline="\n")
-alive = set(open(sys.argv[2], encoding="ascii", errors="ignore").read().split())
-root =os.path.normcase(os.path.normpath(sys.argv[3]))
-for f in glob.glob(os.path.join(sys.argv[1], "*.json")):
-    try:
-        s = json.load(open(f, encoding="utf-8"))
-    except Exception:
-        continue
-    cwd = os.path.normcase(os.path.normpath(s.get("cwd") or ""))
-    if str(s.get("pid")) in alive and (cwd == root or cwd.startswith(root + os.sep)):
-        print(s["pid"])
-PY
-  rm -f "${TMPDIR:-/tmp}/pj-live-pids.$$"
+  pj__win_sessions pids "$1"
 }
 
 # 案件ごとの専用アカウントは、使い手が `PJ_CLAUDE_HOME_CMD`（既定は ~/bin/pj-claude-home）に置く実行ファイルで決める。
