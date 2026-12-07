@@ -845,6 +845,34 @@ def ensure_person_protocol_hook(dry: bool, quiet: bool):
     log("✅ settings.json の SessionStart に人物情報のプロトコルの読み込みを登録しました", quiet)
 
 
+PJ_ENDED_CMD = 'f="$HOME/.claude/hooks/pj-ended-reset.py"; [ -f "$f" ] || exit 0; python3 "$f"'
+
+
+def ensure_pj_ended_hook(dry: bool, quiet: bool):
+    """終了の印を消すフック（hooks/pj-ended-reset.py）を settings.json の UserPromptSubmit に登録する。
+
+    pj の wt-finish.sh は、終了の手順で統合した Orca の作業場に終了の印を置き、wt-sweep.py が後で閉じる。
+    終了の後に会話を続けたときに印を消すのがこのフックで、登録が無いと、続けている会話の作業場まで
+    閉じられ得る（skills/pj/README.md「4. Orca で開く」）。既に登録があれば触らない。
+    """
+    path = CLAUDE / "settings.json"
+    try:
+        settings = json.loads(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError):
+        settings = {}
+    groups = settings.setdefault("hooks", {}).setdefault("UserPromptSubmit", [])
+    if any("pj-ended-reset.py" in str(h.get("command", ""))
+           for g in groups if isinstance(g, dict)
+           for h in g.get("hooks", []) if isinstance(h, dict)):
+        return
+    groups.append({"hooks": [{"type": "command", "command": PJ_ENDED_CMD}]})
+    if dry:
+        log("（dry-run）settings.json の UserPromptSubmit に終了の印の取り消しを登録します", quiet)
+        return
+    path.write_text(json.dumps(settings, indent=2, ensure_ascii=False), encoding="utf-8")
+    log("✅ settings.json の UserPromptSubmit に終了の印の取り消しを登録しました", quiet)
+
+
 def ensure_claude_md(inst, dry: bool):
     """instructions/ を読ませる @行を ~/.claude/CLAUDE.md に用意する。
 
@@ -1048,6 +1076,7 @@ def main() -> int:
     if not a.no_settings:
         ensure_notify_hooks(a.dry_run, a.quiet)
         ensure_person_protocol_hook(a.dry_run, a.quiet)
+        ensure_pj_ended_hook(a.dry_run, a.quiet)
         ensure_agents_md_setting(a.dry_run, a.quiet)
         ensure_retention_setting(a.dry_run, a.quiet)
     if a.git_default_branch:
