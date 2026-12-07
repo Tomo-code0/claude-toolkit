@@ -4,7 +4,8 @@
 #
 #   bash wt-finish.sh              # 統合して push、worktree を削除
 #   bash wt-finish.sh --dry-run    # 何が起きるかだけ表示する（変更しない）
-#   bash wt-finish.sh --keep       # 統合と push はするが worktree を残す
+#   bash wt-finish.sh --keep       # 統合と push はするが worktree を残す。会話の途中で統合するときはこれ
+#                                  # （--keep が無いと、Orca の作業場には終了の印が付き、後で閉じられる）
 #
 # 流れ:
 #   1. 未コミットが無いことを確認（あれば中断。何をコミットするかは人が決める）
