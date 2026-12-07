@@ -314,6 +314,20 @@ osascript -e 'do shell script "install -d -m 755 /etc/codex && install -m 644 '"
 ]
 ```
 
+## 終了の印の取り消し
+
+`pj-ended-reset.py` は、終了を宣言した Orca の作業場で人がまた発言したら、終了の印を消す。UserPromptSubmit で呼ぶ。
+
+- `wt-finish.sh`（`skills/pj/scripts/`）は、終了の手順で統合した worktree の git-dir に印 `pj-ended` を置き、`wt-sweep.py` は印のある作業場だけを閉じて消す（`skills/pj/README.md`「4. Orca で開く」）
+- 終了の後に会話が続けば、その作業場はもう終わっていない。印を消し、Orca のボードの状態を「進行中」に戻す。発言の中身からは何も推測しない
+- 印の有無は git の1回の呼び出しで見る。印が無ければ何もしない。Orca への書き込みは待たずに切り離し、どこで失敗しても発言は止めない
+
+```json
+"UserPromptSubmit": [
+  { "hooks": [ { "type": "command", "command": "f=\"$HOME/.claude/hooks/pj-ended-reset.py\"; [ -f \"$f\" ] || exit 0; python3 \"$f\"" } ] }
+]
+```
+
 ## AI 用 Chrome の残りタブの検査
 
 `browser-tab-check.py` は `instructions/tools.md`「ブラウザのタブの後始末」を機械で支える。Bash の PreToolUse・PostToolUse・PostToolUseFailure と Stop で呼ぶ。

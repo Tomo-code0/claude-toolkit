@@ -10,8 +10,8 @@
 #   1. 未コミットが無いことを確認（あれば中断。何をコミットするかは人が決める）
 #   2. origin から既定ブランチを取得し、その上に rebase
 #   3. 既定ブランチへ早送りマージして push
-#   4. worktree とブランチを削除（--keep なら残す）。Orca の作業場は消さず、ボードの状態を「完了」にする
-#      （閉じるのは Orca の仕組みか人の操作。下の「4. 片付け」）
+#   4. worktree とブランチを削除（--keep なら残す）。Orca の作業場は終了の印を置き、wt-sweep.py が後で閉じる
+#      （下の「4. 片付け」）
 #
 # 途中で失敗したら、その場で止めて何が起きたかを表示する。中断しても worktree は
 # 消さないので、解決してから再実行すればよい。rebase 中に中断した場合は worktree の
@@ -157,7 +157,7 @@ fi
 #    Orca の作業場はここでは消さない。呼んだ claude がその端末の中に居るので、その場で消すと自分も止まる。
 #    以前は裏で「Orca がエージェントを done と報告したまま2分たったら閉じる」片付けを起動していたが、会話の途中に
 #    統合が走った回で、続いていた会話の作業場まで閉じた（2026-12-08）。時間や待機の検出では閉じず、
-#    ボードの状態を「完了」にして、閉じるのは人の操作か Orca の監督付き作業者の仕組みに任せる。
+#    終了の印（git-dir の pj-ended）を置き、ほかのセッションの wt-sweep.py が後で閉じる。
 #    Windows の pj の worktree は使用中のフォルダを消せないので、claude が終わってから裏で消す（wt-cleanup-later.sh）。
 orca_ws=0
 [[ "$WT_DIR" == "$HOME/orca/workspaces/"* ]] && orca_ws=1
@@ -175,7 +175,14 @@ elif (( orca_ws )); then
   else
     say "統合と push は済んだ（Orca のボードの状態は変えられなかった）"
   fi
-  (( dry_run )) || say "この作業場は自動では閉じない。読み終えたら Orca のサイドバーから削除してよい"
+  # 終了の印。wt-sweep.py は印のある作業場だけを閉じる。終了の後に人が発言すると hooks/pj-ended-reset.py が消す
+  if (( dry_run )); then
+    printf '  [dry-run] 終了の印（%s/pj-ended）を置く\n' "$(git rev-parse --absolute-git-dir)"
+  else
+    : > "$(git rev-parse --absolute-git-dir)/pj-ended"
+    say "この作業場は、最後の返答から10分以上たってから、次に誰かが統合するか pj で開くときに閉じて消す"
+    say "（続けるなら、このまま何か打てば終了の印が外れる）"
+  fi
 elif (( PJ_WIN )); then
   say ""
   pids="$(pj_live_pids_under "$WT_DIR" | tr '\n' ' ')"
@@ -219,4 +226,10 @@ else
   fi
   say ""
   say "完了。このウィンドウの cwd は消えたディレクトリを指しているので、閉じるか cd で移動する"
+fi
+
+# 終了の印のある、ほかの作業場を閉じる（自分は外す。自分の端末を閉じると最後の返答と競合する）
+if ! (( dry_run )); then
+  python3 "$(dirname "${BASH_SOURCE[0]}")/wt-sweep.py" --exclude "$WT_DIR" 2>/dev/null \
+    | while IFS=$'\t' read -r k p _; do [[ "$k" == 閉じた ]] && say "  終了済みの作業場を閉じた: ${p/#$HOME/~}"; done || true
 fi

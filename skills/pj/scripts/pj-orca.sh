@@ -62,6 +62,9 @@ if [[ "${1:-}" == "--check" ]]; then
   exit $?
 fi
 
+# 終了の印のある作業場（wt-finish.sh が置く）を、開くついでに裏で閉じる。起動を待たせない
+( python3 "$SCRIPT_DIR/wt-sweep.py" >/dev/null 2>&1 & ) 2>/dev/null
+
 relpath="" agent="claude" prompt_file="" request="" resume="" dir="" focus="" match=""
 while [[ $# -gt 0 ]]; do
   case "$1" in

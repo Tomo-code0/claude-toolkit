@@ -109,4 +109,4 @@ cwd が `.claude/worktrees/<名前>/` 配下（pj が本体の埋まっている
 
 - 他の Step は通常どおり
 
-Orca の作業場は自動では閉じない。`wt-finish.sh` が Orca のボードの状態を「完了」にするので、Step 6 まで済ませたら、読み終えたら Orca のサイドバーから作業場を削除してよいことを伝える。時間や待機の検出で閉じる仕組みは、会話の途中に統合が走った回で続いていた会話まで閉じたのでやめた（2026-12-08。設計は `~/.claude/skills/pj/README.md`「4. Orca で開く」）。Mac の pj の worktree はその場で消えるので、そのウィンドウは閉じてよい。Windows の pj の worktree は、その claude が終わった後に裏で消える（同 README「9. Windows」）。それ以外では claude を終えてよいことを伝える
+Orca の作業場は、`wt-finish.sh` が終了の印を置き、最後の返答から10分以上たってから、次に誰かが統合するか pj で開くときに閉じて消える。Step 6 まで済ませたら、何もしなくてよいこと、続けるならそのまま何か打てば印が外れることを伝える（設計は `~/.claude/skills/pj/README.md`「4. Orca で開く」）。Mac の pj の worktree はその場で消えるので、そのウィンドウは閉じてよい。Windows の pj の worktree は、その claude が終わった後に裏で消える（同 README「9. Windows」）。それ以外では claude を終えてよいことを伝える
