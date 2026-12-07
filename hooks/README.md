@@ -300,12 +300,12 @@ osascript -e 'do shell script "install -d -m 755 /etc/codex && install -m 644 '"
 
 ## 未コミットのリポジトリの検査
 
-`uncommitted-repos-check.py` は SESSION-END.md の Step 5（commit & push）を機械で支える。Stop で呼ぶ。
+`uncommitted-repos-check.py` は、セッションが触れたリポジトリの未コミット・未 push を Stop で知らせる。止めはしない。終了の検査と commit & push は SESSION-END.md の Step 5 が受け持つ。
 
-- 検査の対象は cwd と、セッション中に Write・Edit したファイルが属する全リポジトリ。cwd だけを見ると、別プロジェクトへ書いた成果物の未コミットを見逃す（2026-11-11、jaspehr のセッションが `presentation` へ書いたデッキが未追跡のまま残った）
-- 直近のユーザー発言に「終了・終わり・終え」があり、未コミット・未 push があれば block して commit & push させる。それ以外は警告（systemMessage）だけで、同じセッションでは30分に1回まで
-- 「ユーザー発言」は人が打った記録だけを見る。サブエージェントの報告・フックの返し・タスクの通知も type が user の記録なので、`isMeta`・`origin.kind`・`turnOrigin`・ツールの結果で除く。除かずにいた 2026-11-29、サブエージェントの報告の「開始・終了の規則」に反応して止めた
-- block の理由には、commit & push の後の最後の発言に、止められる前の返答を載せ直すよう書く（`instructions/tools.md`「Stop フックに止められたとき」）。フォーカスモードなどではユーザーに最後の発言しか見えず、止められる前の返答が届かないため
+- 検査の対象は cwd と、セッション中に Write・Edit したファイルが属する全リポジトリ。cwd だけを見ると、別プロジェクトへ書いた成果物の未コミットを見逃す（2026-11-11、jaspehr のセッションが `presentation` へ書いたデッキが未追跡のまま残った）。Bash で書いた先は拾わないので、完全な検査ではない
+- 未コミット・未 push があれば警告（systemMessage）を出す。同じセッションでは30分に1回まで
+- worktree（Orca の作業場など）のブランチの未 push は数えない。統合は終了の手順の `wt-finish.sh` で行い、会話の途中に積まれているのが正常なため
+- block はしない。以前は直近のユーザー発言に「終了・終わり・終え」があれば block して commit & push させたが、2026-12-08 に依頼文の中の「終了コード0」に一致して会話の途中で `wt-finish.sh` を実行させ、作業場を閉じさせた。終了を自由文の語で推測しない
 - fetch はしない。未 push は upstream（無ければ `origin/main`）との差で数える
 
 ```json

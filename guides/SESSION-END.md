@@ -11,7 +11,7 @@
 > ポリシー詳細: `~/.claude/conventions/session-end-auto-file-move.md`
 
 - セッション中に `~/Desktop/` または `~/Downloads/` 内のファイルを**参照した場合のみ**実行（参照なければスキップ）
-- 参照したファイルを**確認なし**で `<作業プロジェクト>/attachments/YYYYMMDD/` に `mv`
+- 参照したファイルを**確認なし**で `<作業プロジェクト>/attachments/YYYYMMDD/` に `mv`。作業プロジェクトは本体（`~/Projects/…` の clone）の中で、worktree（Orca の作業場など）の中には置かない。worktree の中の git 管理外のファイルは統合されず、作業場を消すと一緒に消える。本体の位置は `$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/$(git rev-parse --show-prefix)` で求める。同名のファイルがあれば中身を比べ、違えば別名にして上書きしない
 - 移動後、移動元の親フォルダが空になった場合は削除（`~/Desktop/` と `~/Downloads/` 本体は削除しない）
 - 移動したファイル一覧を作業ログ（Step 2）に記録する
 - 生ファイル（HEIC等）は `.gitignore` 対象なのでgit管理外でよい
@@ -101,7 +101,7 @@
 cwd が `.claude/worktrees/<名前>/` 配下（pj が本体の埋まっているときに作ったもの）か、`~/orca/workspaces/<リポジトリ>/<名前>/` 配下（Orca の作業場）のとき、次の Step を上書きする。設計は `~/.claude/skills/pj/SKILL.md`「worktree」。
 
 - Step 2（作業ログ）：`docs/work-logs/YYYYMMDD-work-log-<名前>.md` に書く。並行して走る別セッションが同じ日付のログを書くため、同名だと統合時に必ず衝突する。冒頭に「この worktree で何をしたか」を1行書き、同日の他セッションのログとは独立して読めるようにする
-- Step 5（git commit & push）：commit までは通常どおり。push は自分で打たず、次を実行する。rebase、push、worktree とブランチの片付けまで行う。未コミットが残っていれば中断するので、先に commit を済ませる。衝突したら worktree の中で解決して再実行する（`--dry-run` で何が起きるか先に見られる）
+- Step 5（git commit & push）：commit までは通常どおり。push は自分で打たず、次を実行する。rebase と push を行い、pj の worktree はブランチと一緒に片付ける（Orca の作業場は残す。下記）。git 管理外の原本が worktree に残っていれば名前を出すので、本体の同じ位置へ移す。未コミットが残っていれば中断するので、先に commit を済ませる。衝突したら worktree の中で解決して再実行する（`--dry-run` で何が起きるか先に見られる）
 
   ```bash
   bash ~/.claude/skills/pj/scripts/wt-finish.sh
@@ -109,4 +109,4 @@ cwd が `.claude/worktrees/<名前>/` 配下（pj が本体の埋まっている
 
 - 他の Step は通常どおり
 
-統合が終わると worktree とブランチは片付けられる。Orca の作業場は、このセッションの返答が終わって2分たつと裏で端末が閉じられ、Navigator から外れる（最後の返答はその間に読む。また何か言えば、その返答が終わるまで待つ）。Mac の pj の worktree はその場で消えるので、そのウィンドウは閉じてよい。Windows の pj の worktree は、その claude が終わった後に裏で消える（`~/.claude/skills/pj/README.md`「4. Orca で開く」「9. Windows」）。Step 6 まで済ませたら、Orca の作業場では何もしなくてよいこと、それ以外では claude を終えてよいことを伝える
+Orca の作業場は自動では閉じない。`wt-finish.sh` が Orca のボードの状態を「完了」にするので、Step 6 まで済ませたら、読み終えたら Orca のサイドバーから作業場を削除してよいことを伝える。時間や待機の検出で閉じる仕組みは、会話の途中に統合が走った回で続いていた会話まで閉じたのでやめた（2026-12-08。設計は `~/.claude/skills/pj/README.md`「4. Orca で開く」）。Mac の pj の worktree はその場で消えるので、そのウィンドウは閉じてよい。Windows の pj の worktree は、その claude が終わった後に裏で消える（同 README「9. Windows」）。それ以外では claude を終えてよいことを伝える

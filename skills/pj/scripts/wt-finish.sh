@@ -10,7 +10,8 @@
 #   1. 未コミットが無いことを確認（あれば中断。何をコミットするかは人が決める）
 #   2. origin から既定ブランチを取得し、その上に rebase
 #   3. 既定ブランチへ早送りマージして push
-#   4. worktree とブランチを削除（--keep なら残す）
+#   4. worktree とブランチを削除（--keep なら残す）。Orca の作業場は消さず、ボードの状態を「完了」にする
+#      （閉じるのは Orca の仕組みか人の操作。下の「4. 片付け」）
 #
 # 途中で失敗したら、その場で止めて何が起きたかを表示する。中断しても worktree は
 # 消さないので、解決してから再実行すればよい。rebase 中に中断した場合は worktree の
@@ -80,6 +81,15 @@ if [[ -n "$(git status --porcelain)" ]]; then
   exit 1
 fi
 
+# git 管理外の原本は統合されず、worktree を消すと一緒に消える。止めはしないが、移す先を示す
+ignored="$(pj_ignored_originals "$WT_DIR")"
+if [[ -n "$ignored" ]]; then
+  say ""
+  say "git 管理外のファイルがある（統合されず、作業場を消すと消える）。原本なら本体の同じ位置へ移す:"
+  printf '%s\n' "$ignored" | head -10 | sed 's/^/  /'
+  say "  移す先: ${MAIN_REPO/#$HOME/~}/（このリポジトリの中の同じ相対パス）"
+fi
+
 default_branch="$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null || true)"
 default_branch="${default_branch#origin/}"
 [[ -n "$default_branch" ]] || default_branch=main
@@ -144,16 +154,29 @@ if ! (( dry_run )); then
 fi
 
 # 4. 片付け。統合が済んでいるので worktree を消しても成果は失われない。
-#    Orca の作業場（Mac・Windows とも）と Windows の worktree は、このセッションが終わってから裏で消す
-#    （wt-cleanup-later.sh）。Orca の作業場は Orca に消させないと Navigator に項目が残り、Orca に消させると
-#    このセッションの端末も閉じられるので、ここでは消せない。Windows は使用中のフォルダを消せない。
+#    Orca の作業場はここでは消さない。呼んだ claude がその端末の中に居るので、その場で消すと自分も止まる。
+#    以前は裏で「Orca がエージェントを done と報告したまま2分たったら閉じる」片付けを起動していたが、会話の途中に
+#    統合が走った回で、続いていた会話の作業場まで閉じた（2026-12-08）。時間や待機の検出では閉じず、
+#    ボードの状態を「完了」にして、閉じるのは人の操作か Orca の監督付き作業者の仕組みに任せる。
+#    Windows の pj の worktree は使用中のフォルダを消せないので、claude が終わってから裏で消す（wt-cleanup-later.sh）。
 orca_ws=0
 [[ "$WT_DIR" == "$HOME/orca/workspaces/"* ]] && orca_ws=1
 if (( keep )); then
   say ""
   say "--keep のため worktree は残す: ${WT_DIR/#$HOME/~}"
   say "後で片付けるときは本体で: git worktree remove ${WT_DIR/#$HOME/~} && git branch -d $branch"
-elif (( PJ_WIN || orca_ws )); then
+elif (( orca_ws )); then
+  say ""
+  orca="$(pj_find_orca || true)"
+  if (( dry_run )); then
+    printf '  [dry-run] Orca のボードでこの作業場を「完了」にする\n'
+  elif [[ -n "$orca" ]] && "$orca" worktree set --worktree "path:$(pj_win "$WT_DIR")" --workspace-status completed --json >/dev/null 2>&1; then
+    say "統合と push は済んだ。Orca のボードでこの作業場を「完了」にした"
+  else
+    say "統合と push は済んだ（Orca のボードの状態は変えられなかった）"
+  fi
+  (( dry_run )) || say "この作業場は自動では閉じない。読み終えたら Orca のサイドバーから削除してよい"
+elif (( PJ_WIN )); then
   say ""
   pids="$(pj_live_pids_under "$WT_DIR" | tr '\n' ' ')"
   cleanup="$(dirname "${BASH_SOURCE[0]}")/wt-cleanup-later.sh"
@@ -178,12 +201,8 @@ PY
   fi
   if ! (( dry_run )); then
     say "統合と push は済んだ。worktree とブランチは、このセッションが終わった後に裏で片付ける"
-    if (( orca_ws )); then
-      say "（返答が終わって2分たつと、この作業場の端末を閉じて Navigator から外す。記録は ~/.cache/pj/wt-cleanup.log）"
-    else
-      say "（Windows では使用中のフォルダを消せないため。記録は ~/.cache/pj/wt-cleanup.log）"
-      say "claude を終える（/exit）か、窓を閉じてよい"
-    fi
+    say "（Windows では使用中のフォルダを消せないため。記録は ~/.cache/pj/wt-cleanup.log）"
+    say "claude を終える（/exit）か、窓を閉じてよい"
   fi
 else
   say ""

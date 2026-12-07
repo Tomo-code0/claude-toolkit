@@ -1,24 +1,24 @@
 #!/usr/bin/env python3
 # hook-events: Stop  （settings.json に要る登録。drift-check が照合する。書式は hooks/README.md「登録」）
-"""セッションが触れたリポジトリの未コミット・未 push を Stop で検査する。
+"""セッションが触れたリポジトリの未コミット・未 push を Stop で知らせる。止めない。
 
-SESSION-END.md の Step 5 を機械で支える歯止め。cwd のリポジトリだけでなく、セッション中に
-Write・Edit したファイルの属するリポジトリをすべて見る（別プロジェクトへ書いた成果物が
-未追跡のまま残る事故への対策。2026-11-11 の岡田先生向けデッキ）。
+cwd のリポジトリだけでなく、セッション中に Write・Edit したファイルの属するリポジトリをすべて見る（別プロジェクトへ
+書いた成果物が未追跡のまま残る事故への対策。2026-11-11 の岡田先生向けデッキ）。Bash で書いた先は拾わないので、
+完全な検査ではない。終了の検査と commit & push は SESSION-END.md の Step 5 が受け持つ。
 
-- 直近のユーザー発言（人が打ったものだけ。サブエージェントの報告・フックの返し・通知は除く）が「終了・終わり・終え」を含むとき：未コミット・未 push があれば
-  decision "block" を返し、commit & push させる（stop_hook_active の再入では止めない）
-- それ以外：警告（systemMessage）を出すだけで止めない。同じセッションでは30分に1回まで
+- 未コミット・未 push があれば警告（systemMessage）を出す。同じセッションでは30分に1回まで
+- worktree（Orca の作業場など）のブランチの未 push は数えない。統合は終了の手順の wt-finish.sh で行うもので、
+  会話の途中に積まれているのが正常なため
+- block はしない。以前は直近の人の発言に「終了」等の語があると block して commit & push させたが、依頼文中の
+  「終了コード0」に一致して会話の途中で統合させ、作業場を閉じさせた（2026-12-08）。自由文の語で終了を推測しない
 - 何も無ければ無言。fetch はしない（遅くなるため）。未 push は upstream か origin/main との差で数える
 """
 import json
 import os
-import re
 import subprocess
 import sys
 import time
 
-END = re.compile(r"終了|終わり|終わる|終え|セッションを閉じ|end session", re.I)
 WARN_INTERVAL = 1800
 
 
@@ -30,44 +30,19 @@ def git(repo, *args):
         return 1, ""
 
 
+def is_linked_worktree(repo):
+    """本体ではない worktree か（git-dir と common-dir が違う）。"""
+    rc1, gd = git(repo, "rev-parse", "--absolute-git-dir")
+    rc2, cd = git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    return rc1 == 0 and rc2 == 0 and gd.strip() != cd.strip()
+
+
 def toplevel(path):
     d = path if os.path.isdir(path) else os.path.dirname(path)
     while d and not os.path.isdir(d) and d != "/":
         d = os.path.dirname(d)
     rc, out = git(d, "rev-parse", "--show-toplevel")
     return out.strip() if rc == 0 and out.strip() else None
-
-
-def is_human_prompt(e):
-    """人が打った依頼の記録か。サブエージェントの報告・フックの返し・タスクの通知・ツールの結果は除く。
-
-    これらも type が user の記録で、本文が「<」で始まらないことがある。除かないと、報告の中の
-    「開始・終了の規則」のような語を終了の依頼と取り違える（2026-11-29、サブエージェントの報告に反応して止めた）。
-    """
-    if e.get("type") != "user" or e.get("isMeta") or e.get("isCompactSummary") or e.get("isSidechain"):
-        return False
-    origin = e.get("origin")
-    if isinstance(origin, dict) and origin.get("kind") not in (None, "human"):
-        return False
-    if e.get("turnOrigin") not in (None, "human"):
-        return False
-    c = e.get("message", {}).get("content")
-    if isinstance(c, list) and any(isinstance(x, dict) and x.get("type") == "tool_result" for x in c):
-        return False
-    return True
-
-
-def last_user_text(events):
-    last = ""
-    for e in events:
-        if not is_human_prompt(e):
-            continue
-        c = e.get("message", {}).get("content")
-        if isinstance(c, list):
-            c = " ".join(x.get("text", "") for x in c if isinstance(x, dict) and x.get("type") == "text")
-        if isinstance(c, str) and c.strip() and not c.lstrip().startswith("<"):
-            last = c
-    return last
 
 
 def main():
@@ -97,21 +72,17 @@ def main():
     for r in repos:
         rc, st = git(r, "status", "--porcelain")
         dirty = [l for l in st.splitlines() if l.strip()] if rc == 0 else []
-        rc1, up = git(r, "rev-parse", "--abbrev-ref", "@{u}")
-        base = up.strip() if rc1 == 0 and up.strip() else "origin/main"
-        rc2, n = git(r, "rev-list", "--count", f"{base}..HEAD")
-        ahead = int(n.strip()) if rc2 == 0 and n.strip().isdigit() else 0
+        ahead = 0
+        if not is_linked_worktree(r):
+            rc1, up = git(r, "rev-parse", "--abbrev-ref", "@{u}")
+            base = up.strip() if rc1 == 0 and up.strip() else "origin/main"
+            rc2, n = git(r, "rev-list", "--count", f"{base}..HEAD")
+            ahead = int(n.strip()) if rc2 == 0 and n.strip().isdigit() else 0
         if dirty or ahead:
             problems.append(f"{r}：未コミット {len(dirty)} 件、未 push {ahead} コミット")
     if not problems:
         return
     msg = "未コミット・未 push のリポジトリがあります：\n" + "\n".join(problems)
-    ending = bool(END.search(last_user_text(events)))
-    if ending and not data.get("stop_hook_active"):
-        print(json.dumps({"decision": "block", "reason": msg + "\nSESSION-END.md の Step 5 に従い、すべて commit & push してから終えること（確認は取らない）。"
-                          "その後の最後の発言は、tools.md「Stop フックに止められたとき」のとおり、止められる前の返答を省かずに載せ直し、"
-                          "commit & push の結果は末尾に一言だけ添える。"}, ensure_ascii=False))
-        return
     sid = data.get("session_id", "x")
     stamp = os.path.join(os.environ.get("TMPDIR", "/tmp"), f"uncommitted-repos-check-{sid}")
     try:

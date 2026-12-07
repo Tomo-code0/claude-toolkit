@@ -153,3 +153,11 @@ pj_claude_home() {
   [[ -x "$cmd" ]] || return 0
   "$cmd" --project "$1"
 }
+
+# worktree の中の git 管理外のファイル（.gitignore で外したもの）のうち、作り直せそうにないものを1行ずつ出す。
+# git worktree remove は ignored のファイルを確かめずに消すので、統合や片付けの前にこれで洗う
+# （2026-12-08、Orca の作業場に attachments/ が残っていた）。キャッシュ・依存・ビルドの出力・.DS_Store は数えない
+pj_ignored_originals() {
+  git -C "$1" status --porcelain --ignored 2>/dev/null | sed -n 's/^!! //p' \
+    | grep -Ev '(^|/)(__pycache__|node_modules|\.venv|venv|dist|build|out|\.pytest_cache|\.mypy_cache|\.ruff_cache|\.next|\.cache)/?$|\.pyc$|(^|/)\.DS_Store$|\.log$' || true
+}
