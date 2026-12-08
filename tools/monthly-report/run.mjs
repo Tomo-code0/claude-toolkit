@@ -7,6 +7,7 @@
 //   node run.mjs --profile <組織の設定.json> --no-upload         作るだけで Box に置かない
 //   node run.mjs --profile <組織の設定.json> --no-issue          作っても GitHub の Issue で知らせない（profile に githubIssue があるとき）
 //   node run.mjs --profile <組織の設定.json> --status            設定と、作った・置いた報告の一覧を出す
+//   node run.mjs --profile <組織の設定.json> --env               その月の端末の環境の点検を、済んでいてもやり直す
 //
 // 組織の設定（profile）は組織の配布リポジトリが持つ（書き方は README.md と profile.example.json）。
 // 各自の設定は ~/.config/<profile の id>/monthly-report.json（register.py が書く）。報告と記録は ~/.config/<id>/monthly-report/ に置く。
@@ -22,6 +23,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { checkEnv } from "./envcheck.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -63,6 +65,7 @@ const state = readJson(STATE, {});
 state.uploaded ||= {}; // 端末の分を Box に置いた月
 state.merged ||= {}; // <氏名>.md を置いたときの指紋
 state.issued ||= {}; // GitHub の Issue で知らせた月（profile.githubIssue があるときだけ使う）
+state.env ||= {}; // 端末の環境を点検した月と、Box に置いた時刻（envcheck.mjs）
 const saveState = () => fs.writeFileSync(STATE, JSON.stringify(state, null, 2), "utf8");
 
 const ym = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
@@ -79,7 +82,7 @@ const STATS_RE = /\n?<!-- (?:monthly|crpc)-stats (\{.*?\}) -->\s*$/s;
 const INCLUDED_RE = /\n?<!--\s*included:(.*?)-->\s*$/s;
 
 if (has("--status")) {
-  console.log(JSON.stringify({ config: conf, host: HOST, stateDir: STATE_DIR, uploaded: state.uploaded, merged: state.merged, issued: state.issued }, null, 2));
+  console.log(JSON.stringify({ config: conf, host: HOST, stateDir: STATE_DIR, uploaded: state.uploaded, merged: state.merged, issued: state.issued, env: state.env }, null, 2));
   const rd = path.join(STATE_DIR, "reports");
   for (const mo of fs.existsSync(rd) ? fs.readdirSync(rd).sort() : []) console.log(`${mo}: ${fs.existsSync(reportPath(mo)) ? "作成済み" : "なし"}${state.uploaded[mo] ? `・端末の分を Box に置いた（${state.uploaded[mo]}）` : ""}${state.merged[mo] ? `・${conf.name}.md を置いた（${state.merged[mo].at}）` : ""}${state.issued[mo] ? `・Issue で知らせた（${state.issued[mo]}）` : ""}`);
   process.exit(0);
@@ -274,7 +277,40 @@ function upload() {
   }
 }
 
-// 3. 環境を整える人へ、端末の分の報告を GitHub の Issue で知らせる（profile.githubIssue があるときだけ）
+// 3. 端末の環境を点検する（月に1回。README.md「4.2 端末の環境の点検」）
+// 読み取りだけの点検（envcheck.mjs）の結果を手元の env/<氏名>_<端末名>.json に書く。profile.envBoxFolder があれば、
+// その Box のフォルダへ <氏名>_<端末名>_<日時>.json として置く。そのフォルダのメンバーはアップローダー（置けるが見えない）
+// なので、同じ名前への上書きはせず、毎回別の名前で新しく置く。集める側は氏名と端末名ごとに最も新しいものを読む
+function envCheck() {
+  const e = state.env[month] || {};
+  if (!e.checkedAt || has("--env")) {
+    const r = checkEnv({ profile, conf, host: HOST, month, uploaded: state.uploaded });
+    const file = path.join(STATE_DIR, "env", `${conf.name}_${HOST}.json`);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(r, null, 2) + "\n", "utf8");
+    state.env[month] = { checkedAt: r.checkedAt };
+    saveState();
+    log(`端末の環境を点検しました：${file}`);
+  }
+  if (!profile.envBoxFolder || has("--no-upload") || state.env[month].uploadedAt) return;
+  const d = new Date(state.env[month].checkedAt);
+  const p2 = (n) => String(n).padStart(2, "0");
+  const stamp = `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}`;
+  const send = path.join(STATE_DIR, "work", "env", `${conf.name}_${HOST}_${stamp}.json`);
+  fs.mkdirSync(path.dirname(send), { recursive: true });
+  fs.copyFileSync(path.join(STATE_DIR, "env", `${conf.name}_${HOST}.json`), send);
+  try {
+    const up = box(["upload", String(profile.envBoxFolder), send]);
+    if (up.status !== 0) { log(`端末の環境の点検を Box に置けませんでした（次の実行でやり直します）：${(up.stderr || "").trim().slice(0, 200)}`); return; }
+    state.env[month].uploadedAt = new Date().toISOString();
+    saveState();
+    log(`端末の環境の点検を Box に置きました（${path.basename(send)}）`);
+  } catch (err) {
+    log(`端末の環境の点検を Box に置けませんでした（次の実行でやり直します）：${err.message}`);
+  } finally { try { fs.unlinkSync(send); } catch {} }
+}
+
+// 4. 環境を整える人へ、端末の分の報告を GitHub の Issue で知らせる（profile.githubIssue があるときだけ）
 // 報告の「Harness の問題」を、環境を整える人がすぐ読めるようにするため。Box を読めない人にも届く。
 // githubIssue: { repo: "owner/name", assignee?: "login", labels?: ["..."] }。gh がログイン済みであること
 function issue() {
@@ -299,6 +335,7 @@ function issue() {
 try {
   generate();
   upload();
+  envCheck();
   issue();
 } catch (e) {
   log(`失敗：${e && e.stack ? e.stack.split("\n")[0] : e}`);

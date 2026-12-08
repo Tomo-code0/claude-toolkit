@@ -1,7 +1,7 @@
 # AI活用の月次報告
 
 作成日：2026-11-13
-改訂日：2026-12-06
+改訂日：2026-12-08
 
 ## 1. 何をするか
 
@@ -20,6 +20,8 @@
 - `boxFolder`・`boxPath`：月次報告を置く Box のフォルダの ID と、表示用のパス。メンバー全員に編集者の権限が要る
 - `firstMonth`：定期実行で作る最初の月（`YYYY-MM`）。これより前の月は `--month` で指定したときだけ作る
 - `githubIssue`（任意）：`{ "repo": "owner/name", "assignee": "login", "labels": ["..."] }`。書くと、端末の分の報告を作るたびに、その全文を GitHub の Issue にして知らせる。環境を整える人が Box を読めなくても、報告の「Harness の問題」がすぐ届くようにするため。メンバーの端末の `gh` がそのリポジトリに Issue を作れること。送れなかった月は次の実行でやり直し、`--no-issue` で止める
+- `installLabel`（任意）：組織のインストーラが claude-toolkit の `install.py` に渡す `--label`（例：`crpc-tools`）。端末の環境の点検（4.2）で、配布リポジトリを入れたかを判定するのに使い、点検の結果の項目名にもなる（`<installLabel>導入`）。省くとその項目は「未確認」
+- `envBoxFolder`（任意）：端末の環境の点検の結果を置く Box のフォルダの ID。月次報告のフォルダとは別にし、メンバーにはアップローダー（置けるが見えない）の権限だけを付ける。省くと Box には置かず、手元に書くだけにする
 - `setupHint`：設定が無いときに出す案内（例：インストーラをもう一度実行してください）。省くと register.py の実行を案内する
 
 ## 3. 入れ方
@@ -41,7 +43,7 @@ python <claude-toolkit>/tools/monthly-report/register.py --profile <組織の設
 - 各自の設定は `~/.config/<id>/monthly-report.json`、報告と記録（`run.log`）は `~/.config/<id>/monthly-report/`
 - 報告を作る処理そのものはセッションの記録を残さない（`--no-session-persistence`）ので、翌月の報告に数えられない
 
-### 4.1 複数の端末を使う人
+### 4.1. 複数の端末を使う人
 
 - 各端末は自分の分を `<月次報告のフォルダ>/<YYYY-MM>/devices/<氏名>_<端末名>.md` に置く。端末名はその PC のホスト名
 - どれかの端末が動いたとき、`devices/` にある同じ氏名の分をすべて読み、`claude -p` で1つにまとめて `<YYYY-MM>/<氏名>.md` に置く。まとめ方の指示は `merge-prompt.md`。端末が1台なら、その分がそのまま `<氏名>.md` になる
@@ -49,3 +51,19 @@ python <claude-toolkit>/tools/monthly-report/register.py --profile <組織の設
 - `<氏名>.md` の Box の説明欄に、まとめた端末の分の指紋を書く。端末の分が増えたり作り直されたりして指紋が変わったときだけ、まとめ直す。前月の分は毎日確かめるので、後から動いた端末の分も数日のうちに入る。報告を手で直すなら、端末の分がそろってから直す（後から別の端末の分が置かれると、まとめ直しで上書きされる）
 - 試験には環境変数 `MONTHLY_REPORT_HOME`（設定と状態の置き場）・`MONTHLY_REPORT_HOST`（端末名）・`MONTHLY_REPORT_BOX_PARENT`（置き先のフォルダ）を使う
 
+### 4.2. 端末の環境の点検
+
+組織の一覧（メンバーごとの環境の表）を人が聞いて回らずに埋めるため、各端末の環境を月に1回点検して JSON に書き出す。
+
+- 定期実行が前月の報告を作って置いた後に、その月の点検がまだなら `envcheck.mjs` で点検する。手元の `~/.config/<id>/monthly-report/env/<氏名>_<端末名>.json` に書き、profile に `envBoxFolder` があれば、そのフォルダへ `<氏名>_<端末名>_<YYYYMMDD-HHMM>.json` として置く。アップローダーは同じ名前に上書きできないので毎回別の名前にし、集める側が氏名と端末名ごとに最も新しいものを読む。置けなかった月は次の実行でやり直し、`--env` で点検をやり直す
+- 点検は読み取りだけで、設定の変更・インストール・削除・ネットワークへの接続をしない。書き出すのは氏名・端末名・点検の時刻と、項目ごとの値と判定の手がかりの種類だけで、ファイルや会話の中身、認証情報、トークン、パス、MCP サーバーの名前は入れない
+- 単独で `node envcheck.mjs --profile <組織の設定.json>` と動かすと、標準出力に出す
+- 手がかりで確かに決められない項目は「未確認」にし、推測で埋めない。項目と判定の手がかりは次のとおり（細かい条件は `envcheck.mjs` の各関数の上が正本）
+  - OS：Mac／Windows。端末は自分の OS だけを出し、複数の端末を1行にまとめるのは集める側
+  - 主な入口：前月のセッションの記録の `entrypoint` を人の依頼の数で数え、`cli`（端末・Orca）と `claude-vscode` の多いほう。どちらも無く自動実行などだけなら「Claude Code（種別未確認）」、記録が無ければ「未確認」。Cowork と claude.ai の画面は端末の記録に残らないので出さない
+  - ClaudeCode導入：月次報告の設定・PATH・`~/.local/bin` の claude、VS Code の拡張のどれかがあれば「済」、どれも無く `~/.claude` も無ければ「未」
+  - `<installLabel>`導入：`~/.claude/.wired-by`（claude-toolkit の install.py が書く配線元）の label が `installLabel` と同じなら「済」、記録が無ければ「未」、別の配線元なら「未確認」
+  - Orca導入：Orca.app（Mac）・`%LOCALAPPDATA%\Programs\orca`（Windows）・PATH の orca のどれかがあれば「済」
+  - Google接続：Claude Code に登録した MCP サーバーに Google 系があれば「自前MCP」、`~/.claude.json` の `claudeAiMcpEverConnected`（claude.ai のコネクタを Claude Code で使った記録）に Google 系があれば「組織コネクタ」、どちらも無ければ「無」。コネクタは使った記録で、今つながっているかは確かめない
+  - Box接続：`~/.config/box` にアカウントの設定があれば「box（claude-toolkit）」、PATH の box が npm の `@box/cli` を指すか `~/.box` があれば「旧Box CLI」、`claudeAiMcpEverConnected` に claude.ai Box があれば「組織コネクタ」。複数あればこの順で先のものを値にし、手がかりにはすべて書く
+  - 月次報告_直近提出月：この端末が自分の分を Box に置いた最も新しい月（`YYYY/MM`）。無ければ空

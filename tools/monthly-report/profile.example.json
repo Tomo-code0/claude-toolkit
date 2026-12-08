@@ -7,5 +7,7 @@
   "boxFolder": "123456789012",
   "boxPath": "Projects/AI活用/月次報告",
   "firstMonth": "2026-12",
+  "installLabel": "example-tools",
+  "envBoxFolder": "234567890123",
   "setupHint": "配布リポジトリのインストーラをもう一度実行してください"
 }
