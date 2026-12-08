@@ -9,5 +9,21 @@
   "firstMonth": "2026-12",
   "installLabel": "example-tools",
   "envBoxFolder": "234567890123",
+  "envSheet": {
+    "spreadsheetId": "<一覧のスプレッドシートの ID>",
+    "tab": "メンバー",
+    "nameColumn": "氏名",
+    "columns": [
+      "OS",
+      "主な入口",
+      "ClaudeCode導入",
+      "Google接続",
+      "Box接続",
+      "example-tools導入",
+      "Orca導入",
+      "月次報告_直近提出月"
+    ],
+    "credential": ".google-example-sheets.json"
+  },
   "setupHint": "配布リポジトリのインストーラをもう一度実行してください"
 }

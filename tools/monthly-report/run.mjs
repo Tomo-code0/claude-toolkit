@@ -8,6 +8,7 @@
 //   node run.mjs --profile <組織の設定.json> --no-issue          作っても GitHub の Issue で知らせない（profile に githubIssue があるとき）
 //   node run.mjs --profile <組織の設定.json> --status            設定と、作った・置いた報告の一覧を出す
 //   node run.mjs --profile <組織の設定.json> --env               その月の端末の環境の点検を、済んでいてもやり直す
+//   node run.mjs --profile <組織の設定.json> --env-only          点検だけをやり直す（報告を作らず、報告を Box に置かず、Issue も作らない）
 //
 // 組織の設定（profile）は組織の配布リポジトリが持つ（書き方は README.md と profile.example.json）。
 // 各自の設定は ~/.config/<profile の id>/monthly-report.json（register.py が書く）。報告と記録は ~/.config/<id>/monthly-report/ に置く。
@@ -283,7 +284,7 @@ function upload() {
 // なので、同じ名前への上書きはせず、毎回別の名前で新しく置く。集める側は氏名と端末名ごとに最も新しいものを読む
 function envCheck() {
   const e = state.env[month] || {};
-  if (!e.checkedAt || has("--env")) {
+  if (!e.checkedAt || has("--env") || has("--env-only")) {
     const r = checkEnv({ profile, conf, host: HOST, month, uploaded: state.uploaded });
     const file = path.join(STATE_DIR, "env", `${conf.name}_${HOST}.json`);
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -333,10 +334,9 @@ function issue() {
 }
 
 try {
-  generate();
-  upload();
+  if (!has("--env-only")) { generate(); upload(); }
   envCheck();
-  issue();
+  if (!has("--env-only")) issue();
 } catch (e) {
   log(`失敗：${e && e.stack ? e.stack.split("\n")[0] : e}`);
   process.exit(1);

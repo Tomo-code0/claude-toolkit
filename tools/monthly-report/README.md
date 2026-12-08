@@ -67,3 +67,14 @@ python <claude-toolkit>/tools/monthly-report/register.py --profile <組織の設
   - Google接続：Claude Code に登録した MCP サーバーに Google 系があれば「自前MCP」、`~/.claude.json` の `claudeAiMcpEverConnected`（claude.ai のコネクタを Claude Code で使った記録）に Google 系があれば「組織コネクタ」、どちらも無ければ「無」。コネクタは使った記録で、今つながっているかは確かめない
   - Box接続：`~/.config/box` にアカウントの設定があれば「box（claude-toolkit）」、PATH の box が npm の `@box/cli` を指すか `~/.box` があれば「旧Box CLI」、`claudeAiMcpEverConnected` に claude.ai Box があれば「組織コネクタ」。複数あればこの順で先のものを値にし、手がかりにはすべて書く
   - 月次報告_直近提出月：この端末が自分の分を Box に置いた最も新しい月（`YYYY/MM`）。無ければ空
+- 点検だけをやり直すときは `run.mjs --env-only`（報告を作らず、報告を Box に置かない）
+
+### 4.3. 点検の結果を一覧へ書く
+
+`collect-env.mjs` を1か所（`envBoxFolder` を読める人の端末）で動かす。メンバーの端末では動かさない。
+
+- Box の `envBoxFolder` から、氏名と端末名ごとに最も新しい点検を読み、氏名ごとにまとめる。OS は端末の OS を合わせ（`Mac・Windows`）、導入の列はどれかの端末で「済」なら済、接続の列は経路の順位の高いもの、直近提出月は最も新しい月にする。細かい規則は `collect-env.mjs` の「2.」が正本
+- 一覧の行は、見出しの `nameColumn`（氏名）の値で突き合わせる。書くのは `columns` の列だけで、値が null か「未確認」ならシートの値を上書きしない。シートに無い氏名は書かずに知らせる
+- 既定は差を出すだけで書かない。`--write` で差のあるセルを書き、読み戻して一致を確かめる。`--only <氏名>` でその行だけを扱う
+- profile の `envSheet`：`spreadsheetId`・`tab`・`nameColumn`・`columns`（書く列の見出し）・`credential`（トークンのファイル名）
+- Google の認証は assistant（`skills/assistant`）と同じ仕組みを使う。`~/.config/gdrive-mcp/credentials.json` に OAuth のクライアント（Desktop 型。作り方は `skills/assistant/README.md`「3.2. 資格情報」）を置き、`node skills/assistant/scripts/auth-google.mjs <credential> spreadsheets --hint <アドレス>` でトークンを取る。そのアカウントに一覧の編集権限が要る
