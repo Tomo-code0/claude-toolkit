@@ -16,7 +16,7 @@
 """
 import argparse, difflib, html, os, re, subprocess, sys, tempfile
 
-BODY_PX, HEAD_PX = 19, 23  # 2026-10-02 の実測では Notes が指定の px をそのまま保つ。手順書の承認済みサイズ（本文19px・見出し23px）を直接指定する
+BODY_PX, HEAD_PX = 19, 23  # 読み戻しで届いてほしい大きさ（承認済み）。Notes が縮めたら send() が指定を補正する
 
 
 def inline(s):
@@ -106,7 +106,7 @@ def img_data_uri(url):
         return None
 
 
-def to_html(title, blocks, body_px=BODY_PX, head_px=HEAD_PX):
+def to_html(title, blocks, body_px=BODY_PX, head_px=HEAD_PX, code_px=round(BODY_PX * 0.8)):
     e = html.escape
     parts = [f'<div style="font-size:{body_px}px; line-height:1.55;">',
              f'<div style="font-size:{head_px}px;"><b>{e(title)}</b></div>', '<br>']
@@ -116,7 +116,6 @@ def to_html(title, blocks, body_px=BODY_PX, head_px=HEAD_PX):
         elif k == 'head':
             parts.append(f'<b>■{e(t)}</b><br>')
         elif k == 'code':
-            code_px = round(BODY_PX * 0.8)  # 樹形図は幅が要るので、--scale に関わらず小さく保つ
             parts.append(f'<span style="font-family:Menlo; font-size:{code_px}px;">'
                          f'{e(t).replace(" ", "&nbsp;")}</span><br>')
         elif k == 'img':
@@ -136,7 +135,27 @@ def osa(script):
     return r.stdout.strip()
 
 
-def send(title, body_html, folder, body_px=BODY_PX):
+def body_px_of(body):
+    """読み戻した本文で最も多い font-size（Notes が実際に保った本文の大きさ）。"""
+    sizes = re.findall(r'font-size: ?(\d+)px', body)
+    return max(set(sizes), key=sizes.count) if sizes else None
+
+
+def send(title, make_html, folder, body_px=BODY_PX):
+    """make_html(倍率) で作った本文を送る。Notes が指定の px を縮めて取り込んだら（2026-12-09 に半分へ縮めた。10/02 は保った）、
+    読み戻した大きさとの比で指定を補正して送り直す。Notes の振る舞いが変わっても指定の大きさで届く。"""
+    k = 1.0
+    for _ in range(3):  # 縮み方は端数で丸められ比例しきらないので、合うまで最大3回
+        nid, body = put(title, make_html(k), folder)
+        got = body_px_of(body)
+        if not got or int(got) == body_px:
+            break
+        k *= body_px / int(got)
+    ok = got is not None and int(got) == body_px
+    print(f'CREATED\t{title}\t{nid}\tsize-ok={ok}\tbody={got}px')
+
+
+def put(title, body_html, folder):
     with tempfile.NamedTemporaryFile('w', suffix='.html', delete=False, encoding='utf-8') as f:
         f.write(body_html)
         path = f.name
@@ -151,9 +170,7 @@ def send(title, body_html, folder, body_px=BODY_PX):
               f'if (count of hits) > 0 then\nset n to item 1 of hits\nset body of n to theBody\nelse\n'
               f'set n to make new note at {target} with properties {{body:theBody}}\nend if\nreturn id of n\nend tell')
     os.unlink(path)
-    body = osa(f'tell application "Notes" to return body of note id "{nid}"')
-    ok = f'font-size: {body_px}px' in body or f'font-size:{body_px}px' in body
-    print(f'CREATED\t{title}\t{nid}\tsize-ok={ok}')
+    return nid, osa(f'tell application "Notes" to return body of note id "{nid}"')
 
 
 def notes_lines(title, folder):
@@ -201,7 +218,8 @@ def main():
             print('\n' + '=' * 40 + '\n')
         return
     for title, blocks in reversed(built):
-        send(title, to_html(title, blocks, body_px, head_px), a.folder, body_px)
+        send(title, lambda k, t=title, b=blocks: to_html(t, b, round(body_px * k), round(head_px * k),
+                                                          round(BODY_PX * 0.8 * k)), a.folder, body_px)
 
 
 if __name__ == '__main__':
