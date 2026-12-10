@@ -316,7 +316,7 @@ osascript -e 'do shell script "install -d -m 755 /etc/codex && install -m 644 '"
 
 ## 終了の印の取り消し
 
-`pj-ended-reset.py` は、終了を宣言した Orca の作業場で人がまた発言したら、終了の印を消す。UserPromptSubmit で呼ぶ。
+`pj-ended-reset.py` は、終了を宣言した Orca の作業場で人がまた発言したら、終了の印を消す。UserPromptSubmit で呼ぶ。同じフックで、月次報告の定期実行を新しい形に直す確かめもする（Mac だけ、6時間に1回。`tools/monthly-report/README.md`「3.」）。
 
 - `wt-finish.sh`（`skills/pj/scripts/`）は、終了の手順で統合した worktree の git-dir に印 `pj-ended` を置き、`wt-sweep.py` は印のある作業場だけを閉じて消す（`skills/pj/README.md`「4. Orca で開く」）
 - 終了の後に会話が続けば、その作業場はもう終わっていない。印を消し、Orca のボードの状態を「進行中」に戻す。発言の中身からは何も推測しない
