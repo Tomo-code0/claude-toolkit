@@ -84,6 +84,7 @@ PyMuPDF（`pip install pymupdf`）が要る。
 python3 "$SKILL/scripts/pdf_excerpt.py" --grid scan.pdf 3 grid-p3.png
 ```
 
+- 表紙を短くしたいときは、資料の `why` と部分の `read` を省く。表紙や奥付のように目次に出さなくてよい部分には `"toc": false` を付ける。`lead` に趣旨の文を書くと題名の下に段落で出る。`"legend": ""` で凡例の行を出さない
 - `fonts` に `{"regular": フォントのパス, "bold": フォントのパス}` を書くと、表紙と帯のフォントを変えられる。省くと、macOS のヒラギノ、無ければ PyMuPDF の内蔵の CJK を使う
 
 ## 3. 作る

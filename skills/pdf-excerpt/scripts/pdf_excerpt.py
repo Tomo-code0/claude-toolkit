@@ -221,11 +221,15 @@ def draw_cover(doc, cfg, entries, n_cover, fonts, dry=False):
         if state["y"] + h > H - B:
             new_page()
 
-    def put(text, font, size, color=BLACK, indent=0, gap=0.0, lead=1.45, link_to=None):
-        for ln in wrap(text, font, size, width - indent):
+    def put(text, font, size, color=BLACK, indent=0, gap=0.0, lead=1.45, link_to=None, right=None):
+        rw = reg.text_length(right, fontsize=size) if right else 0
+        lines = wrap(text, font, size, width - indent - (rw + 14 if right else 0))
+        for k, ln in enumerate(lines):
             need(size * lead)
             if not dry:
                 write(state["page"], (L + indent, state["y"] + size), ln, font, size, color)
+                if right and k == len(lines) - 1:
+                    write(state["page"], (W - R - rw, state["y"] + size), right, reg, size, color)
                 if link_to is not None:
                     links.append((len(pages) - 1, pymupdf.Rect(L, state["y"], W - R, state["y"] + size * lead), link_to))
             state["y"] += size * lead
@@ -240,21 +244,33 @@ def draw_cover(doc, cfg, entries, n_cover, fonts, dry=False):
     meta = "　".join(b for b in (cfg.get("date"), cfg.get("author")) if b)
     if meta:
         put(meta, reg, 9.5, GRAY, gap=12)
+    if cfg.get("lead"):
+        put(cfg["lead"], reg, 10.5, gap=8, lead=1.6)
     for n in cfg.get("notes", []):
         put("・" + n, reg, 10, indent=0, gap=2)
-    # 凡例
-    need(22)
-    if not dry:
-        y = state["y"] + 6
-        state["page"].draw_rect(pymupdf.Rect(L, y, L + 34, y + 11), color=None, fill=YELLOW, width=0)
-        write(state["page"], (L + 42, y + 9.5), cfg.get("legend", "黄色の印は、抜粋のときに付けたもの。原資料には無い"), reg, 9.5, GRAY)
-    state["y"] += 30
-    put("目次", bold, 14, gap=6)
+    # 凡例（"legend": "" で出さない）
+    legend = cfg.get("legend", "黄色の印は、抜粋のときに付けたもの。原資料には無い")
+    if legend:
+        need(22)
+        if not dry:
+            y = state["y"] + 6
+            state["page"].draw_rect(pymupdf.Rect(L, y, L + 34, y + 11), color=None, fill=YELLOW, width=0)
+            write(state["page"], (L + 42, y + 9.5), legend, reg, 9.5, GRAY)
+        state["y"] += 30
+    else:
+        state["y"] += 14
+
+    def rng(first, count):
+        pg = first + n_cover + 1
+        return f"{pg}" if count == 1 else f"{pg}–{pg + count - 1}"
+
+    put(cfg.get("toc_title", "目次"), bold, 13, gap=6, right="頁")
     for ent in entries:
         src = ent["source"]
-        first = ent["parts"][0]["first"] + n_cover
-        need(60)
-        put(f"資料{src['id']}　{src['title']}", bold, 11.5, gap=0, link_to=first)
+        first = ent["parts"][0]["first"]
+        total = sum(p["count"] for p in ent["parts"])
+        need(48)
+        put(f"資料{src['id']}　{src['title']}", bold, 11, gap=0, link_to=first + n_cover, right=rng(first, total))
         sl = source_line(src)
         if sl:
             put(sl, reg, 9, GRAY, indent=14)
@@ -262,12 +278,12 @@ def draw_cover(doc, cfg, entries, n_cover, fonts, dry=False):
             put(src["why"], reg, 9.5, indent=14, gap=2)
         for p in ent["parts"]:
             part = p["part"]
-            pg = p["first"] + n_cover + 1
-            rng = f"p.{pg}" if p["count"] == 1 else f"p.{pg}–{pg + p['count'] - 1}"
-            put(f"{rng}　{part['label']}", reg, 10, indent=14, link_to=p["first"] + n_cover)
+            if part.get("toc") is False:
+                continue
+            put(part["label"], reg, 10, indent=14, link_to=p["first"] + n_cover, right=rng(p["first"], p["count"]))
             if part.get("read"):
                 put(part["read"], reg, 9, GRAY, indent=28)
-        state["y"] += 8
+        state["y"] += 7
     if not dry:
         for pno, rect, target in links:
             doc[pno].insert_link({"kind": pymupdf.LINK_GOTO, "from": rect, "page": target, "to": pymupdf.Point(0, 0)})
