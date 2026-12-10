@@ -44,7 +44,7 @@ Claude Code用の汎用Skill・規約集。プロジェクト非依存のツー�
 
 ## 収録スキル
 
-**グローバル配置**（`~/.claude/skills/` へ配置し全プロジェクトで発見させる）13件：
+**グローバル配置**（`~/.claude/skills/` へ配置し全プロジェクトで発見させる）14件：
 
 | スキル | 内容 |
 |---|---|
@@ -61,6 +61,7 @@ Claude Code用の汎用Skill・規約集。プロジェクト非依存のツー�
 | [survey-answer](skills/survey-answer/SKILL.md) | 官公庁・学会などの実態調査・アンケートに、組織の資料から回答案を作り、資料で埋まらない設問は照会メールの下書きにし、確認を取ってから入力・送信して控えを残す。組織ごとの情報源の対応はプロジェクト側の文書に持つ |
 | [agents-md-migrate](skills/agents-md-migrate/SKILL.md) | プロジェクトの指示ファイルを `CLAUDE.md` から `AGENTS.md`（Claude Code・Codex・agy が共通に読む名前）へ移す。計画を見せてから git mv・リンクの書き換え・コミットまで行う |
 | [notes-send](skills/notes-send/SKILL.md) | まとめ・行程・チェックリスト・md を、iPhone で読みやすい文字の大きさの Apple Notes のノートにして送る。プレビューで確認を取ってから送り、読み戻して確かめる（macOS のみ） |
+| [pdf-excerpt](skills/pdf-excerpt/SKILL.md) | 既存の PDF からページをそのまま抜き、読む所に黄色の印を付け、表紙と目次を付けて1本の PDF にまとめる。主張の出典を原資料のページで見せるときに使う。設定の JSON から作り直せ、外に出せない資料を除いた版も同じ設定から作れる |
 
 **用途が特定の業務に閉じるもの**（これも `install.py` が `~/.claude/skills/` へ置く）5件：
 
@@ -129,6 +130,7 @@ python3 vendor/claude-toolkit/install.py --label "<配布元の名前>"
 - `mcp-setup`・`format-prompt`・`meishi-rename`・`person-research`：追加依存なし（`person-research`はWebFetch/WebSearch・Agentツールを使用）
 - `schedule-reply`：Node.js, Playwright, 自分のGoogle OAuth認証情報（詳細はSKILL.md参照）
 - `email-to-calendar`：Gmail/Calendar MCPツール（環境に設定されたもの）。追加ソフトウェア依存なし
+- `pdf-excerpt`：pymupdf
 - `speaker-script`：Python 3 の標準ライブラリだけ。画面は外部の読み込みの無い1枚の HTML
 
 ## その他のツール
